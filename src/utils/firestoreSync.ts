@@ -391,6 +391,20 @@ export function subscribeToAdminUsersAndInvites(
   };
 }
 
+export function subscribeToPendingUsersCount(
+  onCount: (count: number) => void,
+): () => void {
+  return onSnapshot(
+    query(collection(db, 'users'), where('status', '==', 'pending'), limit(50)),
+    (snap) => {
+      onCount(snap.size);
+    },
+    () => {
+      // Non-fatal: badge simply stays hidden if offline or unavailable
+    },
+  );
+}
+
 export function subscribeToAuditLogs(
   onLogs: (logs: AuditLogEntry[]) => void,
   onError: (message: string) => void,

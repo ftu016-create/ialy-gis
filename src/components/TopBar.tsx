@@ -34,6 +34,7 @@ interface TopBarProps {
   totalInspections: number;
   cloudStatus: TopBarCloudStatus;
   userRole?: UserRole | null;
+  pendingApprovalCount?: number;
   onToggleSidebar: () => void;
   onToggleFullscreen: () => void;
   onOpenInspections: () => void;
@@ -59,6 +60,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   totalInspections,
   cloudStatus,
   userRole = null,
+  pendingApprovalCount = 0,
   onToggleSidebar,
   onToggleFullscreen,
   onOpenInspections,
@@ -303,6 +305,14 @@ export const TopBar: React.FC<TopBarProps> = ({
                 : userRole === 'editor'
                   ? 'Nhập liệu'
                   : 'Chỉ xem'}
+            </span>
+          )}
+          {pendingApprovalCount > 0 && (
+            <span
+              title={`${pendingApprovalCount} tài khoản đang chờ Admin duyệt`}
+              className="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 text-[10px] font-bold leading-none"
+            >
+              +{pendingApprovalCount} duyệt
             </span>
           )}
           <span

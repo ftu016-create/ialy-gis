@@ -87,6 +87,7 @@ interface CloudSyncModalProps {
   onDriveUpload: () => Promise<void>;
   onDriveDownload: () => Promise<void>;
   onDriveDelete: () => Promise<void>;
+  initialTab?: ModalTab;
   onClose: () => void;
 }
 
@@ -177,9 +178,10 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   onDriveUpload,
   onDriveDownload,
   onDriveDelete,
+  initialTab = 'live',
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<ModalTab>('live');
+  const [activeTab, setActiveTab] = useState<ModalTab>(initialTab);
   const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [copiedDomain, setCopiedDomain] = useState(false);

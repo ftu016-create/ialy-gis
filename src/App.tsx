@@ -33,6 +33,7 @@ import {
   normalizeEmailKey,
   pushFullDatasetToCloud,
   ROOT_ADMIN_EMAIL,
+  subscribeToPendingUsersCount,
   subscribeToSharedWorkspace,
   syncDatasetDeltaToCloud,
   writeAuditLog,
@@ -99,6 +100,8 @@ function AppContent() {
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [cloudProgressLabel, setCloudProgressLabel] = useState<string | null>(null);
   const [isPushingCloud, setIsPushingCloud] = useState(false);
+  const [pendingApprovalCount, setPendingApprovalCount] = useState(0);
+  const prevPendingApprovalRef = useRef(0);
 
   const cloudExistingIdsRef = useRef<CloudExistingIds>({
     workspaceExists: false,
@@ -325,6 +328,25 @@ function AppContent() {
       cloudEmailVerified &&
       (isRootAdmin || userProfile?.status === 'active'),
   );
+
+  // Notify Admin in real time when other Google accounts are waiting for approval
+  useEffect(() => {
+    if (!isAdmin || !isAccountActive) {
+      setPendingApprovalCount(0);
+      prevPendingApprovalRef.current = 0;
+      return;
+    }
+    const unsub = subscribeToPendingUsersCount((count) => {
+      setPendingApprovalCount(count);
+      if (count > prevPendingApprovalRef.current) {
+        showToast(
+          `Có ${count} tài khoản khác đang chờ Admin duyệt để đồng bộ dữ liệu (mở Đồng bộ đám mây → Tài khoản & Phân quyền).`,
+        );
+      }
+      prevPendingApprovalRef.current = count;
+    });
+    return () => unsub();
+  }, [isAdmin, isAccountActive, showToast]);
 
   const applyCloudSnapshot = useCallback(
     (snapshot: CloudSyncSnapshot, currentUid: string | null) => {
@@ -1022,6 +1044,7 @@ function AppContent() {
         totalInspections={totalInspections}
         cloudStatus={cloudStatus}
         userRole={userRole}
+        pendingApprovalCount={isAdmin ? pendingApprovalCount : 0}
         onToggleSidebar={() => setIsSidebarOpen((v) => !v)}
         onToggleFullscreen={handleToggleFullscreen}
         onOpenInspections={() =>
@@ -1461,6 +1484,7 @@ function AppContent() {
           onDriveUpload={handleDriveUpload}
           onDriveDownload={handleDriveDownload}
           onDriveDelete={handleDriveDelete}
+          initialTab={isAdmin && pendingApprovalCount > 0 ? 'accounts' : 'live'}
           onClose={() => setCloudModalOpen(false)}
         />
       )}
