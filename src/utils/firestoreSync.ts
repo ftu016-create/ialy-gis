@@ -524,12 +524,32 @@ export async function inviteUserByEmail(
         createdAt: serverTimestamp(),
       });
     }
+    try {
+      const existingUsers = await getDocs(
+        query(collection(db, 'users'), where('email', '==', emailKey), limit(5)),
+      );
+      for (const userDoc of existingUsers.docs) {
+        const uData = userDoc.data();
+        if (normalizeEmailKey(String(uData.email ?? '')) !== ROOT_ADMIN_EMAIL) {
+          await updateDoc(userDoc.ref, {
+            role,
+            status: 'active',
+            ...(note !== undefined ? { note: truncateStr(note, 300) } : {}),
+            approvedByUid: adminUser.uid,
+            approvedByName: getEditorName(adminUser),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    } catch {
+      // Best-effort sync for existing pending users; invite document is still active
+    }
     await writeAuditLog(adminUser, {
       action: 'role_change',
       targetType: 'user',
       targetId: sanitizeFirestoreId(emailKey),
       targetLabel: emailKey,
-      summary: `Cấp quyền trước (${role}) cho email ${emailKey}`,
+      summary: `Cấp quyền (${role}) cho email ${emailKey}`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `invites/${emailKey}`);
@@ -891,6 +911,8 @@ async function upsertDoc(
           workspaceId: _w,
           ownerKind: _ok,
           ownerId: _oi,
+          category: _cat,
+          createdAt: _ca,
           ...photoUpdateFields
         } = cleaned;
         await updateDoc(ref, {

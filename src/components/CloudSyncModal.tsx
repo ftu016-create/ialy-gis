@@ -81,6 +81,7 @@ interface CloudSyncModalProps {
   hasUnsyncedDriveChanges: boolean;
   lastDriveSyncedAt: string | null;
   onSignIn: () => Promise<void>;
+  onConnectDrive?: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onDriveRefresh: () => Promise<void>;
   onDriveUpload: () => Promise<void>;
@@ -170,6 +171,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   hasUnsyncedDriveChanges,
   lastDriveSyncedAt,
   onSignIn,
+  onConnectDrive,
   onSignOut,
   onDriveRefresh,
   onDriveUpload,
@@ -1336,7 +1338,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                       <button
                         type="button"
                         disabled={isSigningIn}
-                        onClick={() => void onSignIn()}
+                        onClick={() => void (onConnectDrive ? onConnectDrive() : onSignIn())}
                         className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white hover:bg-slate-100 text-slate-900 font-medium cursor-pointer"
                       >
                         <GoogleLogo />
@@ -1353,7 +1355,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                           </div>
                           <button
                             type="button"
-                            onClick={() => void onSignIn()}
+                            onClick={() => void (onConnectDrive ? onConnectDrive() : onSignIn())}
                             className="shrink-0 px-2.5 py-1 rounded bg-white text-slate-900 font-medium text-[11px] cursor-pointer"
                           >
                             Đăng nhập lại

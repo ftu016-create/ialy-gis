@@ -21,6 +21,7 @@ import {
 } from './utils/storage';
 import {
   clearCachedToken,
+  connectGoogleDrive,
   googleSignIn,
   initAuth,
   logout,
@@ -115,6 +116,7 @@ function AppContent() {
   const hasLoadedFirstSnapshotRef = useRef(false);
   const cloudInitializedRef = useRef(false);
   const lastRemoteSummaryRef = useRef<string | null>(null);
+  const latestCloudSnapshotRef = useRef<CloudSyncSnapshot | null>(null);
 
   // Optional Google Drive Backup state
   const [driveStatus, setDriveStatus] = useState<DriveFolderStatus | null>(null);
@@ -324,6 +326,47 @@ function AppContent() {
       (isRootAdmin || userProfile?.status === 'active'),
   );
 
+  const applyCloudSnapshot = useCallback(
+    (snapshot: CloudSyncSnapshot, currentUid: string | null) => {
+      if (!snapshot.dataset) return;
+      const incoming = snapshot.dataset;
+      const prevRouteIds = new Set(datasetRef.current.routes.map((r) => r.id));
+      setDataset(incoming);
+      datasetRef.current = incoming;
+      void saveDataset(incoming);
+      setVisibleRouteIds((prev) => {
+        const next = new Set(prev);
+        let added = false;
+        incoming.routes.forEach((r) => {
+          if (!prevRouteIds.has(r.id) || prev.size === 0) {
+            next.add(r.id);
+            added = true;
+          }
+        });
+        return added ? next : prev;
+      });
+
+      const editorUid = snapshot.meta?.lastEditedByUid;
+      const summaryKey = `${editorUid}-${snapshot.meta?.serverUpdatedAt?.seconds ?? ''}-${snapshot.meta?.lastActionSummary ?? ''}`;
+      if (
+        hasLoadedFirstSnapshotRef.current &&
+        editorUid &&
+        currentUid &&
+        editorUid !== currentUid &&
+        summaryKey !== lastRemoteSummaryRef.current
+      ) {
+        lastRemoteSummaryRef.current = summaryKey;
+        const editor = snapshot.meta?.lastEditedByName || 'Thành viên khác';
+        showToast(
+          `${editor} vừa cập nhật dữ liệu (${snapshot.meta?.lastActionSummary || 'đã đồng bộ'}).`,
+        );
+      } else if (!hasLoadedFirstSnapshotRef.current) {
+        lastRemoteSummaryRef.current = summaryKey;
+      }
+    },
+    [showToast],
+  );
+
   useEffect(() => {
     if (!canSubscribeWorkspace || !cloudUserId) return;
 
@@ -335,6 +378,7 @@ function AppContent() {
       (snapshot) => {
         cloudExistingIdsRef.current = snapshot.existingIds;
         cloudInitializedRef.current = snapshot.hasAnyData;
+        latestCloudSnapshotRef.current = snapshot;
         setCloudSnapshot(snapshot);
         setCloudError(null);
 
@@ -345,37 +389,7 @@ function AppContent() {
         }
 
         if (snapshot.dataset && !isPushingCloudRef.current && pendingWritesRef.current === 0) {
-          const incoming = snapshot.dataset;
-          const prevRouteIds = new Set(datasetRef.current.routes.map((r) => r.id));
-          setDataset(incoming);
-          datasetRef.current = incoming;
-          void saveDataset(incoming);
-          setVisibleRouteIds((prev) => {
-            const next = new Set(prev);
-            let added = false;
-            incoming.routes.forEach((r) => {
-              if (!prevRouteIds.has(r.id) || prev.size === 0) {
-                next.add(r.id);
-                added = true;
-              }
-            });
-            return added ? next : prev;
-          });
-
-          const editorUid = snapshot.meta?.lastEditedByUid;
-          const summaryKey = `${editorUid}-${snapshot.meta?.serverUpdatedAt?.seconds ?? ''}-${snapshot.meta?.lastActionSummary ?? ''}`;
-          if (
-            hasLoadedFirstSnapshotRef.current &&
-            editorUid &&
-            editorUid !== cloudUserId &&
-            summaryKey !== lastRemoteSummaryRef.current
-          ) {
-            lastRemoteSummaryRef.current = summaryKey;
-            const editor = snapshot.meta?.lastEditedByName || 'Thành viên khác';
-            showToast(`${editor} vừa cập nhật dữ liệu (${snapshot.meta?.lastActionSummary || 'đã đồng bộ'}).`);
-          } else if (!hasLoadedFirstSnapshotRef.current) {
-            lastRemoteSummaryRef.current = summaryKey;
-          }
+          applyCloudSnapshot(snapshot, cloudUserId);
         }
 
         hasLoadedFirstSnapshotRef.current = true;
@@ -396,7 +410,7 @@ function AppContent() {
     return () => {
       unsubscribe();
     };
-  }, [canSubscribeWorkspace, cloudUserId, isOnline, showToast]);
+  }, [canSubscribeWorkspace, cloudUserId, isOnline, applyCloudSnapshot]);
 
   // Persist dataset changes to IndexedDB AND enqueue real-time Firestore delta sync
   const persistDataset = useCallback(
@@ -455,6 +469,14 @@ function AppContent() {
           .finally(() => {
             pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
             if (pendingWritesRef.current === 0) {
+              const latest = latestCloudSnapshotRef.current;
+              if (
+                latest?.dataset &&
+                !latest.hasPendingWrites &&
+                !isPushingCloudRef.current
+              ) {
+                applyCloudSnapshot(latest, userForWrite.uid);
+              }
               setCloudStatus((curr) =>
                 curr === 'error' ? 'error' : navigator.onLine ? 'synced' : 'offline',
               );
@@ -462,7 +484,7 @@ function AppContent() {
           });
       }
     },
-    [cloudUser, driveStatus, isSignedIn, canEdit, isAccountActive, showToast],
+    [cloudUser, driveStatus, isSignedIn, canEdit, isAccountActive, showToast, applyCloudSnapshot],
   );
 
   // Google Sign-In & Drive helper handlers
@@ -529,6 +551,34 @@ function AppContent() {
     }
   }, [handleDriveRefreshWithToken, showToast]);
 
+  const handleConnectDrive = useCallback(async () => {
+    setIsSigningIn(true);
+    setAuthError(null);
+    setUnauthorizedDomain(null);
+    setDriveError(null);
+    try {
+      const { user, accessToken } = await connectGoogleDrive();
+      setCloudUser(user);
+      setDriveToken(accessToken);
+      if (accessToken) {
+        void handleDriveRefreshWithToken(accessToken);
+      } else {
+        setDriveError('Chưa nhận được quyền truy cập Google Drive. Vui lòng thử lại và tích chọn cấp quyền Drive.');
+      }
+    } catch (error) {
+      const code = (error as { code?: string })?.code ?? '';
+      const rawMessage = error instanceof Error ? error.message : '';
+      if (code === 'auth/popup-closed-by-user') {
+        return;
+      }
+      setDriveError(
+        rawMessage || 'Kết nối Google Drive không thành công. Vui lòng thử lại.',
+      );
+    } finally {
+      setIsSigningIn(false);
+    }
+  }, [handleDriveRefreshWithToken]);
+
   const handleCloudSignOut = useCallback(async () => {
     await logout();
     setCloudUser(null);
@@ -538,6 +588,7 @@ function AppContent() {
     setDriveStatus(null);
     setCloudSnapshot(null);
     setCloudStatus('disconnected');
+    latestCloudSnapshotRef.current = null;
     cloudInitializedRef.current = false;
     showToast('Đã đăng xuất tài khoản Google. Ứng dụng chuyển về chế độ cục bộ.');
   }, [showToast]);
@@ -1404,6 +1455,7 @@ function AppContent() {
           hasUnsyncedDriveChanges={hasUnsyncedDriveChanges}
           lastDriveSyncedAt={lastDriveSyncedAt}
           onSignIn={handleCloudSignIn}
+          onConnectDrive={handleConnectDrive}
           onSignOut={handleCloudSignOut}
           onDriveRefresh={handleDriveRefresh}
           onDriveUpload={handleDriveUpload}

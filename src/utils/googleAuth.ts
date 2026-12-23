@@ -8,9 +8,14 @@ import { auth } from './firebaseApp';
 
 export const SCOPES = ['https://www.googleapis.com/auth/drive.file'];
 
-const provider = new GoogleAuthProvider();
-SCOPES.forEach((scope) => provider.addScope(scope));
-provider.setCustomParameters({
+const authProvider = new GoogleAuthProvider();
+authProvider.setCustomParameters({
+  prompt: 'select_account',
+});
+
+const driveProvider = new GoogleAuthProvider();
+SCOPES.forEach((scope) => driveProvider.addScope(scope));
+driveProvider.setCustomParameters({
   prompt: 'select_account',
 });
 
@@ -36,7 +41,19 @@ export const initAuth = (
 export const googleSignIn = async (): Promise<{ user: User; accessToken: string | null }> => {
   try {
     isSigningIn = true;
-    const result = await signInWithPopup(auth, provider);
+    const result = await signInWithPopup(auth, authProvider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    cachedAccessToken = credential?.accessToken ?? null;
+    return { user: result.user, accessToken: cachedAccessToken };
+  } finally {
+    isSigningIn = false;
+  }
+};
+
+export const connectGoogleDrive = async (): Promise<{ user: User; accessToken: string | null }> => {
+  try {
+    isSigningIn = true;
+    const result = await signInWithPopup(auth, driveProvider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     cachedAccessToken = credential?.accessToken ?? null;
     return { user: result.user, accessToken: cachedAccessToken };
