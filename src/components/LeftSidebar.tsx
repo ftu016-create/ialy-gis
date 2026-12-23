@@ -9,6 +9,20 @@ import {
 import { Facility, PowerLineRoute, Tower } from '../types/gis';
 import { computeRouteLengthMeters } from '../utils/geo';
 
+function getSidebarFacilityLabel(fac: Facility): string {
+  if (fac.id === 'CT-IALY' || fac.code === 'CT-IALY') return 'NMTĐ Ialy';
+  if (fac.id === 'CT-IMR' || fac.code === 'CT-IMR') return 'NMTĐ Ialy MR';
+  if (fac.id === 'CT-TBA500' || fac.code === 'CT-TBA500') return 'Trạm OPY 500KV';
+  return fac.name;
+}
+
+function getSidebarRouteLabel(route: PowerLineRoute): string {
+  if (route.id === '1L') return 'ĐDK 1L';
+  if (route.id === '2L') return 'ĐDK 2L';
+  if (route.id === '575') return 'ĐDK 575';
+  return route.code || route.name;
+}
+
 interface LeftSidebarProps {
   facilities: Facility[];
   routes: PowerLineRoute[];
@@ -107,10 +121,10 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   />
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-medium leading-snug truncate">
-                      {fac.name}
+                      {getSidebarFacilityLabel(fac)}
                     </div>
                     <div className="text-[11px] text-slate-400 font-mono-tabular">
-                      {fac.code} · {fac.latitude.toFixed(4)}, {fac.longitude.toFixed(4)}
+                      {fac.latitude.toFixed(4)}, {fac.longitude.toFixed(4)}
                     </div>
                   </div>
                 </button>
@@ -182,7 +196,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                     />
                     <div className="min-w-0">
                       <div className="text-xs font-medium text-slate-100 truncate">
-                        {route.name}
+                        {getSidebarRouteLabel(route)}
                       </div>
                       <div className="text-[11px] text-slate-400 font-mono-tabular">
                         {routeTowers.length} vị trí · {lengthLabel}

@@ -4,13 +4,11 @@ import {
   Crosshair,
   Eye,
   EyeOff,
-  Globe,
   Layers,
   LocateFixed,
   Maximize2,
   Minus,
   Plus,
-  Satellite,
   X,
   ZoomIn,
 } from 'lucide-react';
@@ -126,7 +124,6 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
     moved: boolean;
   } | null>(null);
 
-  const [baseMode, setBaseMode] = useState<'satellite' | 'grid'>('satellite');
   const [showLayerMenu, setShowLayerMenu] = useState(false);
   const [cursorCoords, setCursorCoords] = useState<{ lat: number | null; lon: number | null }>({
     lat: null,
@@ -347,21 +344,6 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
     imgY * view.scale + view.ty,
   ];
 
-  // Grid lines in image space
-  const gridLines = useMemo(() => {
-    const vLines: { x: number; label: string }[] = [];
-    const hLines: { y: number; label: string }[] = [];
-    for (let lon = 107.786; lon <= 107.818; lon += 0.004) {
-      const [x] = projectToImage(lon, minLat);
-      vLines.push({ x, label: `${lon.toFixed(3)}°E` });
-    }
-    for (let lat = 14.206; lat <= 14.226; lat += 0.004) {
-      const [, y] = projectToImage(minLon, lat);
-      hLines.push({ y, label: `${lat.toFixed(3)}°N` });
-    }
-    return { vLines, hLines };
-  }, []);
-
   // Power lines polylines (3 parallel phase conductors per route)
   const routeLines = useMemo(() => {
     if (!layerVisibility.powerLines) return [];
@@ -524,63 +506,14 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
           willChange: 'transform',
         }}
       >
-        {baseMode === 'satellite' ? (
-          <img
-            src={STATIC_SATELLITE_MAP.imageUrl}
-            alt="Bản đồ vệ tinh tĩnh khu vực Thủy điện Ialy"
-            draggable={false}
-            width={IMG_W}
-            height={IMG_H}
-            className="block w-full h-full object-fill brightness-[0.94] contrast-[1.06]"
-          />
-        ) : (
-          <div className="w-full h-full bg-[#071120] relative">
-            <svg width={IMG_W} height={IMG_H} className="block w-full h-full">
-              {gridLines.vLines.map((l) => (
-                <g key={l.label}>
-                  <line
-                    x1={l.x}
-                    y1={0}
-                    x2={l.x}
-                    y2={IMG_H}
-                    stroke="rgba(56, 189, 248, 0.16)"
-                    strokeWidth={1.5 / view.scale}
-                  />
-                  <text
-                    x={l.x + 8 / view.scale}
-                    y={24 / view.scale}
-                    fill="rgba(148, 163, 184, 0.7)"
-                    fontSize={12 / view.scale}
-                    fontFamily="JetBrains Mono, monospace"
-                  >
-                    {l.label}
-                  </text>
-                </g>
-              ))}
-              {gridLines.hLines.map((l) => (
-                <g key={l.label}>
-                  <line
-                    x1={0}
-                    y1={l.y}
-                    x2={IMG_W}
-                    y2={l.y}
-                    stroke="rgba(56, 189, 248, 0.16)"
-                    strokeWidth={1.5 / view.scale}
-                  />
-                  <text
-                    x={10 / view.scale}
-                    y={l.y - 6 / view.scale}
-                    fill="rgba(148, 163, 184, 0.7)"
-                    fontSize={12 / view.scale}
-                    fontFamily="JetBrains Mono, monospace"
-                  >
-                    {l.label}
-                  </text>
-                </g>
-              ))}
-            </svg>
-          </div>
-        )}
+        <img
+          src={STATIC_SATELLITE_MAP.imageUrl}
+          alt="Bản đồ vệ tinh khu vực Thủy điện Ialy"
+          draggable={false}
+          width={IMG_W}
+          height={IMG_H}
+          className="block w-full h-full object-fill brightness-[0.94] contrast-[1.06]"
+        />
 
         {/* Crisp 3-Phase Power Line SVG Overlay */}
         <svg
@@ -844,38 +777,11 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
         </div>
       )}
 
-      {/* Top-Left Map Toolbar (same form as before) */}
+      {/* Top-Left Map Toolbar */}
       <div
         className="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-2"
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center p-1 rounded-lg bg-[#0C1524]/92 border border-slate-700/80 backdrop-blur-md shadow-lg">
-          <button
-            type="button"
-            onClick={() => setBaseMode('satellite')}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-              baseMode === 'satellite'
-                ? 'bg-blue-600 text-white'
-                : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
-            }`}
-          >
-            <Satellite className="w-3.5 h-3.5" />
-            Vệ tinh tĩnh
-          </button>
-          <button
-            type="button"
-            onClick={() => setBaseMode('grid')}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-              baseMode === 'grid'
-                ? 'bg-blue-600 text-white'
-                : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
-            }`}
-          >
-            <Globe className="w-3.5 h-3.5" />
-            Nền lưới tọa độ
-          </button>
-        </div>
-
         {/* Layer Visibility Dropdown */}
         <div className="relative">
           <button
@@ -921,26 +827,6 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
               })}
             </div>
           )}
-        </div>
-
-        {/* Quick Route Zoom Buttons */}
-        <div className="hidden xl:flex items-center p-1 rounded-lg bg-[#0C1524]/92 border border-slate-700/80 backdrop-blur-md shadow-lg gap-0.5">
-          <span className="px-2 text-[11px] text-slate-400">Zoom tuyến:</span>
-          {routes.map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              onClick={() => zoomToRoute(r.id)}
-              title={`Phóng to đến ${r.name}`}
-              className="flex items-center gap-1.5 px-2 py-1 rounded text-[11px] font-medium text-slate-200 hover:bg-slate-800 hover:text-white cursor-pointer whitespace-nowrap"
-            >
-              <span
-                className="w-2 h-2 rounded-full"
-                style={{ backgroundColor: r.colorHex }}
-              />
-              {r.code}
-            </button>
-          ))}
         </div>
       </div>
 
@@ -1239,7 +1125,7 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
               className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs flex items-center gap-1 cursor-pointer"
             >
               <ZoomIn className="w-3.5 h-3.5" />
-              Zoom tuyến
+              Phóng to tuyến
             </button>
             {onContextRoute && (
               <button
@@ -1269,8 +1155,6 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
         </div>
         <span className="text-slate-700" aria-hidden="true">|</span>
         <div className="hidden md:flex items-center gap-2 font-mono-tabular whitespace-nowrap text-slate-400">
-          <span>{baseMode === 'satellite' ? 'Ảnh vệ tinh tĩnh' : 'Lưới tọa độ'}</span>
-          <span>·</span>
           <span>Tỷ lệ {Math.round(view.scale * 100)}%</span>
         </div>
         <span className="hidden lg:inline text-slate-700" aria-hidden="true">|</span>

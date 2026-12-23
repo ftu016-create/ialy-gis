@@ -80,6 +80,7 @@ function AppContent() {
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [unauthorizedDomain, setUnauthorizedDomain] = useState<string | null>(null);
 
   const [cloudStatus, setCloudStatus] = useState<
     'disconnected' | 'connecting' | 'synced' | 'syncing' | 'empty' | 'error'
@@ -301,18 +302,27 @@ function AppContent() {
         setHasUnsyncedDriveChanges(true);
       }
 
-      if (cloudUser && cloudUser.emailVerified && cloudInitializedRef.current && !isPushingCloudRef.current) {
+      if (cloudUser && cloudUser.emailVerified && !isPushingCloudRef.current) {
         pendingWritesRef.current += 1;
         setCloudStatus('syncing');
         const userForWrite = cloudUser;
         writeQueueRef.current = writeQueueRef.current
           .then(async () => {
-            await syncDatasetDeltaToCloud(
-              prev,
-              next,
-              userForWrite,
-              cloudExistingIdsRef.current,
-            );
+            if (!cloudInitializedRef.current) {
+              await pushFullDatasetToCloud(
+                next,
+                userForWrite,
+                cloudExistingIdsRef.current,
+              );
+              cloudInitializedRef.current = true;
+            } else {
+              await syncDatasetDeltaToCloud(
+                prev,
+                next,
+                userForWrite,
+                cloudExistingIdsRef.current,
+              );
+            }
             setCloudError(null);
           })
           .catch((error) => {
@@ -362,6 +372,7 @@ function AppContent() {
   const handleCloudSignIn = useCallback(async () => {
     setIsSigningIn(true);
     setAuthError(null);
+    setUnauthorizedDomain(null);
     setDriveError(null);
     try {
       const { user, accessToken } = await googleSignIn();
@@ -372,12 +383,27 @@ function AppContent() {
         void handleDriveRefreshWithToken(accessToken);
       }
     } catch (error) {
-      const code = (error as { code?: string })?.code;
-      if (code !== 'auth/popup-closed-by-user') {
+      const code = (error as { code?: string })?.code ?? '';
+      const rawMessage = error instanceof Error ? error.message : '';
+      if (code === 'auth/popup-closed-by-user') {
+        return;
+      }
+      if (
+        code === 'auth/unauthorized-domain' ||
+        rawMessage.includes('auth/unauthorized-domain')
+      ) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        setUnauthorizedDomain(host);
         setAuthError(
-          error instanceof Error
-            ? error.message
-            : 'Đăng nhập Google không thành công. Vui lòng thử lại.',
+          `Tên miền "${host}" chưa được cấp phép trong cài đặt Firebase Authentication của dự án.`,
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setAuthError(
+          'Trình duyệt đang chặn cửa sổ đăng nhập Google. Vui lòng cho phép pop-up rồi nhấn đăng nhập lại.',
+        );
+      } else {
+        setAuthError(
+          rawMessage || 'Đăng nhập Google không thành công. Vui lòng thử lại.',
         );
       }
     } finally {
@@ -1139,6 +1165,7 @@ function AppContent() {
           isCheckingAuth={isCheckingAuth}
           isSigningIn={isSigningIn}
           authError={authError}
+          unauthorizedDomain={unauthorizedDomain}
           cloudStatus={cloudStatus}
           cloudSnapshot={cloudSnapshot}
           cloudError={cloudError}
@@ -1166,10 +1193,9 @@ function AppContent() {
           dataset={dataset}
           onClose={() => setBackupModalOpen(false)}
           onRestoreDataset={(next) => {
-            void saveDataset(next);
-            datasetRef.current = next;
-            setDataset(next);
-            setVisibleRouteIds(new Set(next.routes.map((r) => r.id)));
+            const migrated = migrateDatasetIfNeeded(next).dataset;
+            persistDataset(() => migrated);
+            setVisibleRouteIds(new Set(migrated.routes.map((r) => r.id)));
             setSelectedTowerId(null);
             setSelectedFacilityId(null);
             setIsRightPanelOpen(false);

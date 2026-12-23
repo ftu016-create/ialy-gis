@@ -2,10 +2,12 @@ import React, { useMemo, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   Cloud,
   CloudOff,
   CloudUpload,
+  Copy,
   ExternalLink,
   HardDrive,
   Loader2,
@@ -15,6 +17,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { GisDataset } from '../types/gis';
 import { CloudSyncSnapshot } from '../utils/firestoreSync';
 import {
@@ -30,6 +33,7 @@ interface CloudSyncModalProps {
   isCheckingAuth: boolean;
   isSigningIn: boolean;
   authError: string | null;
+  unauthorizedDomain: string | null;
   // Firestore real-time state
   cloudStatus: 'disconnected' | 'connecting' | 'synced' | 'syncing' | 'empty' | 'error';
   cloudSnapshot: CloudSyncSnapshot | null;
@@ -106,6 +110,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   isCheckingAuth,
   isSigningIn,
   authError,
+  unauthorizedDomain,
   cloudStatus,
   cloudSnapshot,
   cloudError,
@@ -128,6 +133,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   const [activeTab, setActiveTab] = useState<ModalTab>('live');
   const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState(false);
 
   const localCounts = useMemo(() => {
     const inspections =
@@ -303,9 +309,57 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
         {/* Body */}
         <div className="p-5 space-y-4 text-xs overflow-y-auto">
           {authError && (
-            <div className="p-3 rounded-lg bg-red-950/60 border border-red-700/60 text-red-200 flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-red-400 mt-0.5" />
-              <span>{authError}</span>
+            <div className="p-3.5 rounded-lg bg-red-950/60 border border-red-700/60 text-red-200 space-y-2.5">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-red-400 mt-0.5" />
+                <span className="leading-relaxed">{authError}</span>
+              </div>
+
+              {unauthorizedDomain && (
+                <div className="p-3 rounded-lg bg-[#09111E] border border-red-800/60 space-y-2 text-[11px] text-slate-200">
+                  <div>
+                    1. Sao chép tên miền hiện tại của ứng dụng:
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 font-mono-tabular text-sky-300 truncate">
+                      {unauthorizedDomain}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(unauthorizedDomain);
+                        setCopiedDomain(true);
+                        setTimeout(() => setCopiedDomain(false), 2000);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-medium shrink-0 cursor-pointer"
+                    >
+                      {copiedDomain ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          Đã chép
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          Sao chép
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <div className="leading-relaxed text-slate-300">
+                    2. Mở cài đặt Firebase Authentication → mục <strong>Authorized domains</strong> → nhấn <strong>Add domain</strong> và dán tên miền vừa chép (chỉ cần làm 1 lần cho cả hệ thống).
+                  </div>
+                  <a
+                    href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium"
+                  >
+                    Mở cài đặt tên miền Firebase
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              )}
             </div>
           )}
 

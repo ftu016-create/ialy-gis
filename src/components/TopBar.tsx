@@ -261,7 +261,9 @@ export const TopBar: React.FC<TopBarProps> = ({
               ? 'Đã đồng bộ'
               : cloudStatus === 'syncing'
                 ? 'Đang đồng bộ'
-                : 'Đồng bộ đám mây'}
+                : cloudStatus === 'error'
+                  ? 'Lỗi đồng bộ'
+                  : 'Đồng bộ đám mây'}
           </span>
           <span
             className={`w-2 h-2 rounded-full shrink-0 ${
