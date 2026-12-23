@@ -1558,7 +1558,7 @@ function assembleDataset(
       : new Date().toISOString();
 
   return {
-    version: DATASET_SCHEMA_VERSION,
+    version: typeof meta?.version === 'number' ? meta.version : 6,
     lastSavedAt,
     facilities,
     routes,

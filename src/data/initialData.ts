@@ -1,6 +1,6 @@
 import { Facility, GisDataset, PowerLineRoute, Tower } from '../types/gis';
 
-export const DATASET_SCHEMA_VERSION = 6;
+export const DATASET_SCHEMA_VERSION = 7;
 const DEFAULT_UPDATED_AT = '2026-12-22';
 
 interface TowerSeed {
@@ -124,7 +124,7 @@ export const INITIAL_FACILITIES: Facility[] = [
     colorKey: 'blue',
     colorHex: '#3B82F6',
     description:
-      'Trạm chuyển tiếp – Điểm đầu của 02 tuyến ĐDK 500 kV: ĐDK 1L (2,432 km) và ĐDK 2L (2,243 km) kết nối về Trạm phân phối OPY 500kV.',
+      'Trạm chuyển tiếp – Điểm đầu của 02 tuyến ĐDK 500 kV: ĐDK 1L (2,432 km) và ĐDK 2L (2,243 km) kết nối về Trạm OPY 500kV.',
     managementUnit: 'Công ty Thủy điện Ialy',
     updatedAt: DEFAULT_UPDATED_AT,
   },
@@ -137,21 +137,21 @@ export const INITIAL_FACILITIES: Facility[] = [
     colorKey: 'green',
     colorHex: '#22C55E',
     description:
-      'Trạm GIS NMTĐ Ialy mở rộng (IMR) – Điểm đầu tuyến ĐDK 575 (1,81 km) đấu nối về xà Pooctich Trạm phân phối OPY 500kV.',
+      'Trạm GIS NMTĐ Ialy mở rộng (IMR) – Điểm đầu tuyến ĐDK 575 (1,81 km) đấu nối về xà Pooctich Trạm OPY 500kV.',
     managementUnit: 'Công ty Thủy điện Ialy',
     updatedAt: DEFAULT_UPDATED_AT,
   },
   {
     id: 'CT-TBA500',
-    code: 'CT-TBA500',
-    name: 'Trạm phân phối OPY 500kV',
+    code: 'CT-Trạm OPY 500KV',
+    name: 'Trạm OPY 500kV',
     latitude: 14.2083784,
     longitude: 107.8088085,
     colorKey: 'orange',
     colorHex: '#F97316',
     description:
-      'Trạm phân phối OPY 500kV – Điểm cuối tiếp nhận các tuyến ĐDK 1L, ĐDK 2L (từ Trạm chuyển tiếp Ialy) và ĐDK 575 (từ Trạm GIS NMTĐ Ialy mở rộng).',
-    managementUnit: 'Công ty Thủy điện Ialy / Truyền tải điện',
+      'Trạm OPY 500kV – Điểm cuối tiếp nhận các tuyến ĐDK 1L, ĐDK 2L (từ Trạm chuyển tiếp Ialy) và ĐDK 575 (từ Trạm GIS NMTĐ Ialy mở rộng).',
+    managementUnit: 'Công ty Thủy điện Ialy',
     updatedAt: DEFAULT_UPDATED_AT,
   },
 ];
@@ -164,15 +164,15 @@ export const INITIAL_ROUTES: PowerLineRoute[] = [
     colorHex: '#EF4444',
     officialLengthKm: 2.432,
     startPoint: 'Trạm chuyển tiếp (NMTĐ Ialy)',
-    endPoint: 'Trạm phân phối OPY 500kV',
+    endPoint: 'Trạm OPY 500kV',
     description:
-      'Tuyến ĐDK 500 kV 1L từ Trạm chuyển tiếp đến Trạm phân phối OPY 500kV. Tổng chiều dài: 2,432 km. Gồm 6 trụ vận hành (1L1 → 1L6) và 02 Xà Pooc tích đầu/cuối.',
+      'Tuyến ĐDK 500 kV 1L từ Trạm chuyển tiếp đến Trạm OPY 500kV. Tổng chiều dài: 2,432 km. Gồm 6 trụ vận hành (1L1 → 1L6) và 02 Xà Pooc tích đầu/cuối.',
     managementUnit: 'Công ty Thủy điện Ialy',
     updatedAt: DEFAULT_UPDATED_AT,
     status: 'Đã hoàn thiện hồ sơ',
     technicalSpecs: {
       startPoint: 'Trạm chuyển tiếp (NMTĐ Ialy)',
-      endPoint: 'Trạm phân phối OPY 500kV',
+      endPoint: 'Trạm OPY 500kV',
       totalLengthKm: '2,432 km (2.432 m)',
       circuits: '03 pha, mỗi pha phân thành 04 dây',
       conductorType: 'ACSR-330',
@@ -207,15 +207,15 @@ export const INITIAL_ROUTES: PowerLineRoute[] = [
     colorHex: '#3B82F6',
     officialLengthKm: 2.243,
     startPoint: 'Trạm chuyển tiếp (NMTĐ Ialy)',
-    endPoint: 'Trạm phân phối OPY 500kV',
+    endPoint: 'Trạm OPY 500kV',
     description:
-      'Tuyến ĐDK 500 kV 2L từ Trạm chuyển tiếp đến Trạm phân phối OPY 500kV. Tổng chiều dài: 2,243 km. Gồm 6 trụ vận hành (2L1 → 2L6) và 02 Xà Pooc tích đầu/cuối (Xà Pooc tích phía OPY chưa cập nhật tọa độ).',
+      'Tuyến ĐDK 500 kV 2L từ Trạm chuyển tiếp đến Trạm OPY 500kV. Tổng chiều dài: 2,243 km. Gồm 6 trụ vận hành (2L1 → 2L6) và 02 Xà Pooc tích đầu/cuối (Xà Pooc tích phía OPY chưa cập nhật tọa độ).',
     managementUnit: 'Công ty Thủy điện Ialy',
     updatedAt: DEFAULT_UPDATED_AT,
     status: 'Đang cập nhật hồ sơ',
     technicalSpecs: {
       startPoint: 'Trạm chuyển tiếp (NMTĐ Ialy)',
-      endPoint: 'Trạm phân phối OPY 500kV',
+      endPoint: 'Trạm OPY 500kV',
       totalLengthKm: '2,243 km (2.243 m)',
       circuits: '03 pha, mỗi pha phân thành 04 dây',
       conductorType: 'ACSR-330',
@@ -440,7 +440,7 @@ export const INITIAL_TOWERS: Tower[] = [
     order: 8,
     latitude: 14.208383396617,
     longitude: 107.80802223284377,
-    towerType: 'Xà Pooc tích (Điểm cuối – Trạm phân phối OPY 500kV)',
+    towerType: 'Xà Pooc tích (Điểm cuối – Trạm OPY 500kV)',
     material: 'Thép mạ kẽm, tổ hợp',
     foundationType: IALY_FOUNDATION,
     circuits: '03 pha, mỗi pha phân thành 04 dây',
@@ -449,7 +449,7 @@ export const INITIAL_TOWERS: Tower[] = [
     groundingType: 'TĐ-3 / TĐ-1 mạ kẽm',
     anchorBoltType: '',
     spanInfo: 'Từ 1L6 đến Trạm OPY: 40 m (Tổng ĐDK 1L: 2,432 km)',
-    technicalNotes: 'Điểm cuối tuyến ĐDK 1L đấu nối Trạm phân phối OPY 500kV.',
+    technicalNotes: 'Điểm cuối tuyến ĐDK 1L đấu nối Trạm OPY 500kV.',
     operationalNotes: IALY_OPS_NOTE,
   }),
 
@@ -602,7 +602,7 @@ export const INITIAL_TOWERS: Tower[] = [
     order: 8,
     latitude: 14.209229937166237,
     longitude: 107.80789962416651,
-    towerType: 'Xà Pooc tích (Điểm cuối – Trạm phân phối OPY 500kV)',
+    towerType: 'Xà Pooc tích (Điểm cuối – Trạm OPY 500kV)',
     material: 'Thép mạ kẽm, tổ hợp',
     foundationType: IALY_FOUNDATION,
     circuits: '03 pha, mỗi pha phân thành 04 dây',
@@ -611,7 +611,7 @@ export const INITIAL_TOWERS: Tower[] = [
     groundingType: 'TĐ-3 / TĐ-1 mạ kẽm',
     anchorBoltType: '',
     spanInfo: 'Từ 2L6 đến Trạm OPY: 40 m (Tổng ĐDK 2L: 2,243 km)',
-    technicalNotes: 'Điểm cuối tuyến ĐDK 2L đấu nối Trạm phân phối OPY 500kV.',
+    technicalNotes: 'Điểm cuối tuyến ĐDK 2L đấu nối Trạm OPY 500kV.',
     operationalNotes: IALY_OPS_NOTE,
   }),
 

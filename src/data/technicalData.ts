@@ -70,7 +70,7 @@ export const ROUTE_SPANS: Record<string, { totalLabel: string; spans: SpanEntry[
 
 export const IALY_GENERAL_SPECS = [
   { label: 'Điểm đầu', value: 'Trạm chuyển tiếp' },
-  { label: 'Điểm cuối', value: 'Trạm phân phối OPY 500kV' },
+  { label: 'Điểm cuối', value: 'Trạm OPY 500kV' },
   { label: 'Số pha', value: '03 pha, mỗi pha phân thành 04 dây' },
   { label: 'Loại dây dẫn', value: 'ACSR-330 (Tổng 76 tấn cho 02 ĐDK)' },
   { label: 'Dây chống sét', value: 'OPGW-08 / TK70 (4,4 tấn: 1L 2,87 tấn; 2L 1,6 tấn)' },

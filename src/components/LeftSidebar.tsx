@@ -12,7 +12,9 @@ import { computeRouteLengthMeters } from '../utils/geo';
 function getSidebarFacilityLabel(fac: Facility): string {
   if (fac.id === 'CT-IALY' || fac.code === 'CT-IALY') return 'NMTĐ Ialy';
   if (fac.id === 'CT-IMR' || fac.code === 'CT-IMR') return 'NMTĐ Ialy MR';
-  if (fac.id === 'CT-TBA500' || fac.code === 'CT-TBA500') return 'Trạm OPY 500KV';
+  if (fac.id === 'CT-TBA500' || fac.code === 'CT-TBA500' || fac.code === 'CT-Trạm OPY 500KV') {
+    return 'Trạm OPY 500kV';
+  }
   return fac.name;
 }
 

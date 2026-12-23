@@ -39,15 +39,21 @@ function isCompatibleSchema(ds: GisDataset | undefined): ds is GisDataset {
   );
 }
 
-export function migrateDatasetIfNeeded(ds: GisDataset): { dataset: GisDataset; changed: boolean } {
-  if (ds.version >= DATASET_SCHEMA_VERSION) {
-    return { dataset: ds, changed: false };
-  }
+function normalizeOpyText(text: string): string {
+  return text
+    .replace(/Trạm\s+phân\s+phối\s+OPY\s*500\s*kV/gi, 'Trạm OPY 500kV')
+    .replace(/Trạm\s+OPY\s*500\s*kV/gi, 'Trạm OPY 500kV');
+}
 
+export function migrateDatasetIfNeeded(ds: GisDataset): { dataset: GisDataset; changed: boolean } {
   const today = new Date().toISOString().slice(0, 10);
+  let updatedFacilities = ds.facilities;
   let updatedTowers = ds.towers;
+  let updatedRoutes = ds.routes;
+  let contentChanged = false;
 
   if (ds.version < 4) {
+    contentChanged = true;
     updatedTowers = updatedTowers.map((t) => {
       if (t.id === '1L-OPY') {
         return {
@@ -61,7 +67,7 @@ export function migrateDatasetIfNeeded(ds: GisDataset): { dataset: GisDataset; c
       if (t.id === '2L-OPY') {
         const nextNotes =
           t.technicalSpecs.technicalNotes === 'Chưa cập nhật tọa độ trên bản đồ.'
-            ? 'Điểm cuối tuyến ĐDK 2L đấu nối Trạm phân phối OPY 500kV.'
+            ? 'Điểm cuối tuyến ĐDK 2L đấu nối Trạm OPY 500kV.'
             : t.technicalSpecs.technicalNotes;
         return {
           ...t,
@@ -80,6 +86,7 @@ export function migrateDatasetIfNeeded(ds: GisDataset): { dataset: GisDataset; c
   }
 
   if (ds.version < 5) {
+    contentChanged = true;
     updatedTowers = updatedTowers.map((t) => {
       if (t.id === '1L6') {
         return {
@@ -94,8 +101,8 @@ export function migrateDatasetIfNeeded(ds: GisDataset): { dataset: GisDataset; c
     });
   }
 
-  let updatedRoutes = ds.routes;
   if (ds.version < 6) {
+    contentChanged = true;
     const toTru = (text: string) =>
       text
         .replace(/Trụ cột/g, 'Trụ')
@@ -126,10 +133,129 @@ export function migrateDatasetIfNeeded(ds: GisDataset): { dataset: GisDataset; c
     }));
   }
 
+  // v7: Standardize "Trạm OPY 500kV", facility code "CT-Trạm OPY 500KV", and strip "/ Truyền tải điện"
+  updatedFacilities = updatedFacilities.map((f) => {
+    const isOpyFacility =
+      f.id === 'CT-TBA500' || f.code === 'CT-TBA500' || f.code === 'CT-Trạm OPY 500KV';
+    const nextCode = isOpyFacility && f.code === 'CT-TBA500' ? 'CT-Trạm OPY 500KV' : f.code;
+    const nextName = normalizeOpyText(f.name);
+    const nextDesc = normalizeOpyText(f.description);
+    const nextManagementUnit = isOpyFacility
+      ? f.managementUnit.replace(/\s*\/\s*Truyền tải điện/gi, '').trim() || 'Công ty Thủy điện Ialy'
+      : f.managementUnit;
+
+    if (
+      nextCode !== f.code ||
+      nextName !== f.name ||
+      nextDesc !== f.description ||
+      nextManagementUnit !== f.managementUnit
+    ) {
+      contentChanged = true;
+      return {
+        ...f,
+        code: nextCode,
+        name: nextName,
+        description: nextDesc,
+        managementUnit: nextManagementUnit,
+      };
+    }
+    return f;
+  });
+
+  updatedRoutes = updatedRoutes.map((r) => {
+    const nextName = normalizeOpyText(r.name);
+    const nextStart = r.startPoint !== undefined ? normalizeOpyText(r.startPoint) : undefined;
+    const nextEnd = r.endPoint !== undefined ? normalizeOpyText(r.endPoint) : undefined;
+    const nextDesc = normalizeOpyText(r.description);
+    const nextTechStart = normalizeOpyText(r.technicalSpecs.startPoint);
+    const nextTechEnd = normalizeOpyText(r.technicalSpecs.endPoint);
+    const nextTechTerrain = normalizeOpyText(r.technicalSpecs.terrainInfo);
+    const nextTechTowerSummary = normalizeOpyText(r.technicalSpecs.towerSummary);
+    const nextTechNotes = normalizeOpyText(r.technicalSpecs.technicalNotes);
+    const nextOpsNotes = normalizeOpyText(r.operationalSpecs.operationalNotes);
+
+    if (
+      nextName !== r.name ||
+      nextStart !== r.startPoint ||
+      nextEnd !== r.endPoint ||
+      nextDesc !== r.description ||
+      nextTechStart !== r.technicalSpecs.startPoint ||
+      nextTechEnd !== r.technicalSpecs.endPoint ||
+      nextTechTerrain !== r.technicalSpecs.terrainInfo ||
+      nextTechTowerSummary !== r.technicalSpecs.towerSummary ||
+      nextTechNotes !== r.technicalSpecs.technicalNotes ||
+      nextOpsNotes !== r.operationalSpecs.operationalNotes
+    ) {
+      contentChanged = true;
+      return {
+        ...r,
+        name: nextName,
+        ...(nextStart !== undefined ? { startPoint: nextStart } : {}),
+        ...(nextEnd !== undefined ? { endPoint: nextEnd } : {}),
+        description: nextDesc,
+        technicalSpecs: {
+          ...r.technicalSpecs,
+          startPoint: nextTechStart,
+          endPoint: nextTechEnd,
+          terrainInfo: nextTechTerrain,
+          towerSummary: nextTechTowerSummary,
+          technicalNotes: nextTechNotes,
+        },
+        operationalSpecs: {
+          ...r.operationalSpecs,
+          operationalNotes: nextOpsNotes,
+        },
+      };
+    }
+    return r;
+  });
+
+  updatedTowers = updatedTowers.map((t) => {
+    const nextName = normalizeOpyText(t.name);
+    const nextTowerType = normalizeOpyText(t.technicalSpecs.towerType);
+    const nextSpanInfo =
+      t.technicalSpecs.spanInfo !== undefined
+        ? normalizeOpyText(t.technicalSpecs.spanInfo)
+        : undefined;
+    const nextTechNotes = normalizeOpyText(t.technicalSpecs.technicalNotes);
+    const nextOpsNotes = normalizeOpyText(t.operationalSpecs.operationalNotes);
+
+    if (
+      nextName !== t.name ||
+      nextTowerType !== t.technicalSpecs.towerType ||
+      nextSpanInfo !== t.technicalSpecs.spanInfo ||
+      nextTechNotes !== t.technicalSpecs.technicalNotes ||
+      nextOpsNotes !== t.operationalSpecs.operationalNotes
+    ) {
+      contentChanged = true;
+      return {
+        ...t,
+        name: nextName,
+        technicalSpecs: {
+          ...t.technicalSpecs,
+          towerType: nextTowerType,
+          ...(nextSpanInfo !== undefined ? { spanInfo: nextSpanInfo } : {}),
+          technicalNotes: nextTechNotes,
+        },
+        operationalSpecs: {
+          ...t.operationalSpecs,
+          operationalNotes: nextOpsNotes,
+        },
+      };
+    }
+    return t;
+  });
+
+  const versionBumpNeeded = ds.version < DATASET_SCHEMA_VERSION;
+  if (!contentChanged && !versionBumpNeeded) {
+    return { dataset: ds, changed: false };
+  }
+
   return {
     dataset: {
       ...ds,
       version: DATASET_SCHEMA_VERSION,
+      facilities: updatedFacilities,
       routes: updatedRoutes,
       towers: updatedTowers,
     },

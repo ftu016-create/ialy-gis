@@ -135,6 +135,7 @@ function AppContent() {
   const cloudInitializedRef = useRef(false);
   const lastRemoteSummaryRef = useRef<string | null>(null);
   const latestCloudSnapshotRef = useRef<CloudSyncSnapshot | null>(null);
+  const migratedV7SyncedRef = useRef(false);
 
   // Optional Google Drive Backup state
   const [driveStatus, setDriveStatus] = useState<DriveFolderStatus | null>(null);
@@ -271,6 +272,7 @@ function AppContent() {
         setDriveError(null);
         hasLoadedFirstSnapshotRef.current = false;
         cloudInitializedRef.current = false;
+        migratedV7SyncedRef.current = false;
       }
     });
     return () => unsubscribe();
@@ -366,7 +368,7 @@ function AppContent() {
   const applyCloudSnapshot = useCallback(
     (snapshot: CloudSyncSnapshot, currentUid: string | null) => {
       if (!snapshot.dataset) return;
-      const incoming = snapshot.dataset;
+      const { dataset: incoming } = migrateDatasetIfNeeded(snapshot.dataset);
       const prevRouteIds = new Set(datasetRef.current.routes.map((r) => r.id));
       setDataset(incoming);
       datasetRef.current = incoming;
@@ -448,6 +450,58 @@ function AppContent() {
       unsubscribe();
     };
   }, [canSubscribeWorkspace, cloudUserId, isOnline, applyCloudSnapshot]);
+
+  // One-time guarded cloud convergence when existing Firestore docs still carry pre-v7 OPY labels
+  useEffect(() => {
+    if (
+      !cloudSnapshot ||
+      !cloudSnapshot.hasAnyData ||
+      !cloudSnapshot.dataset ||
+      cloudSnapshot.hasPendingWrites ||
+      cloudSnapshot.fromCache ||
+      !canEdit ||
+      !isAccountActive ||
+      !cloudUser ||
+      !cloudUser.emailVerified ||
+      isPushingCloudRef.current ||
+      migratedV7SyncedRef.current
+    ) {
+      return;
+    }
+
+    const migrated = migrateDatasetIfNeeded(cloudSnapshot.dataset);
+    if (!migrated.changed) {
+      migratedV7SyncedRef.current = true;
+      return;
+    }
+
+    migratedV7SyncedRef.current = true;
+    const rawCloudDataset = cloudSnapshot.dataset;
+    const normalizedDataset = migrated.dataset;
+    const userForWrite = cloudUser;
+
+    pendingWritesRef.current += 1;
+    setCloudStatus(navigator.onLine ? 'syncing' : 'offline');
+    writeQueueRef.current = writeQueueRef.current
+      .then(async () => {
+        await syncDatasetDeltaToCloud(
+          rawCloudDataset,
+          normalizedDataset,
+          userForWrite,
+          cloudExistingIdsRef.current,
+        );
+        setCloudError(null);
+      })
+      .catch(() => {
+        // Non-fatal: local view & IndexedDB are already migrated cleanly
+      })
+      .finally(() => {
+        pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
+        setCloudStatus((curr) =>
+          curr === 'error' ? 'error' : navigator.onLine ? 'synced' : 'offline',
+        );
+      });
+  }, [cloudSnapshot, canEdit, isAccountActive, cloudUser]);
 
   // Real-time subscription for configurable alert rules & separate alert handling history
   useEffect(() => {
@@ -680,6 +734,7 @@ function AppContent() {
     setCloudStatus('disconnected');
     latestCloudSnapshotRef.current = null;
     cloudInitializedRef.current = false;
+    migratedV7SyncedRef.current = false;
     showToast('Đã đăng xuất tài khoản Google. Ứng dụng chuyển về chế độ cục bộ.');
   }, [showToast]);
 
