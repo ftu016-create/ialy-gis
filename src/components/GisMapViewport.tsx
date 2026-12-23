@@ -112,7 +112,7 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
   onEditFacility,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [containerSize, setContainerSize] = useState({ width: 1200, height: 800 });
+  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
 
   // View transform in container pixel space: screenX = imageX * scale + tx
   const [view, setView] = useState({ scale: 0.75, tx: 0, ty: 0 });
@@ -141,6 +141,8 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
   >(null);
 
   const initializedRef = useRef(false);
+  const userMovedRef = useRef(false);
+  const lastSizeRef = useRef({ width: 0, height: 0 });
   const routeMap = useMemo(() => new Map(routes.map((r) => [r.id, r])), [routes]);
 
   // Observe container resize
@@ -160,42 +162,69 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
   }, []);
 
   const fitBoundsToView = useCallback(
-    (bounds: [[number, number], [number, number]], padPx = 90, smooth = true) => {
-      const cw = containerSize.width || 1200;
-      const ch = containerSize.height || 800;
+    (
+      bounds: [[number, number], [number, number]],
+      padPx = 72,
+      smooth = true,
+      targetSize?: { width: number; height: number },
+    ) => {
+      const cw = targetSize?.width || containerSize.width || window.innerWidth || 1200;
+      const ch = targetSize?.height || containerSize.height || window.innerHeight || 800;
       const [x1, y2] = projectToImage(bounds[0][0], bounds[0][1]);
       const [x2, y1] = projectToImage(bounds[1][0], bounds[1][1]);
       const bw = Math.max(80, Math.abs(x2 - x1));
       const bh = Math.max(80, Math.abs(y2 - y1));
-      const availW = Math.max(200, cw - padPx * 2);
-      const availH = Math.max(200, ch - padPx * 2);
-      const scale = Math.min(3.5, Math.max(0.32, Math.min(availW / bw, availH / bh)));
+      const effPadX = Math.min(padPx, Math.round(cw * 0.12));
+      const effPadY = Math.min(padPx, Math.round(ch * 0.12));
+      const availW = Math.max(160, cw - effPadX * 2);
+      const availH = Math.max(160, ch - effPadY * 2);
+      const fitScale = Math.min(availW / bw, availH / bh);
+      const coverScale = Math.max(cw / IMG_W, ch / IMG_H);
+      const maxFitScale = Math.min(
+        Math.max(160, cw - 40) / bw,
+        Math.max(160, ch - 40) / bh,
+      );
+      const desiredScale =
+        coverScale <= maxFitScale ? Math.max(fitScale, coverScale) : fitScale;
+      const scale = Math.min(3.5, Math.max(0.28, desiredScale));
       const cx = (x1 + x2) / 2;
       const cy = (y1 + y2) / 2;
+      let tx = cw / 2 - cx * scale;
+      let ty = ch / 2 - cy * scale;
+      const scaledW = IMG_W * scale;
+      const scaledH = IMG_H * scale;
+      if (scaledW >= cw) {
+        tx = Math.min(0, Math.max(cw - scaledW, tx));
+      }
+      if (scaledH >= ch) {
+        ty = Math.min(0, Math.max(ch - scaledH, ty));
+      }
       setAnimateTransition(smooth);
       setView({
         scale,
-        tx: cw / 2 - cx * scale,
-        ty: ch / 2 - cy * scale,
+        tx,
+        ty,
       });
     },
     [containerSize.width, containerSize.height],
   );
 
   const fitAllBounds = useCallback(
-    (smooth = true) => {
+    (smooth = true, targetSize?: { width: number; height: number }) => {
+      userMovedRef.current = false;
       const bounds = computeBoundsForAll(facilities, towers);
-      fitBoundsToView(bounds, 96, smooth);
+      fitBoundsToView(bounds, 72, smooth, targetSize);
     },
     [facilities, towers, fitBoundsToView],
   );
 
   const zoomToPoint = useCallback(
     (lat: number, lon: number, targetScale = 1.9, smooth = true) => {
-      const cw = containerSize.width || 1200;
-      const ch = containerSize.height || 800;
+      userMovedRef.current = true;
+      const cw = containerSize.width || window.innerWidth || 1200;
+      const ch = containerSize.height || window.innerHeight || 800;
       const [px, py] = projectToImage(lon, lat);
-      const scale = Math.min(4.5, Math.max(0.32, targetScale));
+      const scale = Math.min(4.5, Math.max(0.28, targetScale));
       setAnimateTransition(smooth);
       setView({
         scale,
@@ -208,18 +237,45 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
 
   const zoomToRoute = useCallback(
     (routeId: string) => {
+      userMovedRef.current = true;
       const b = computeBoundsForRoute(towers, routeId);
-      if (b) fitBoundsToView(b, 110, true);
+      if (b) fitBoundsToView(b, 84, true);
     },
     [towers, fitBoundsToView],
   );
 
-  // Fit initial view once container size is known
+  // Fit initial view once real container size is measured, and keep centered on resize
   useEffect(() => {
-    if (initializedRef.current || containerSize.width <= 0 || containerSize.height <= 0) return;
-    initializedRef.current = true;
-    fitAllBounds(false);
-  }, [containerSize.width, containerSize.height, fitAllBounds]);
+    if (containerSize.width <= 0 || containerSize.height <= 0) return;
+    const prevSize = lastSizeRef.current;
+    lastSizeRef.current = containerSize;
+
+    if (!initializedRef.current) {
+      initializedRef.current = true;
+      fitAllBounds(false, containerSize);
+      return;
+    }
+
+    if (prevSize.width === containerSize.width && prevSize.height === containerSize.height) {
+      return;
+    }
+
+    if (!userMovedRef.current) {
+      fitAllBounds(true, containerSize);
+    } else if (prevSize.width > 0 && prevSize.height > 0) {
+      // Preserve the exact map coordinate that was centered in the previous viewport
+      setAnimateTransition(false);
+      setView((prev) => {
+        const centerImgX = (prevSize.width / 2 - prev.tx) / prev.scale;
+        const centerImgY = (prevSize.height / 2 - prev.ty) / prev.scale;
+        return {
+          ...prev,
+          tx: containerSize.width / 2 - centerImgX * prev.scale,
+          ty: containerSize.height / 2 - centerImgY * prev.scale,
+        };
+      });
+    }
+  }, [containerSize, fitAllBounds]);
 
   // Handle FlyTo requests from sidebar/search/buttons
   useEffect(() => {
@@ -240,6 +296,7 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
 
   const zoomByFactor = useCallback(
     (factor: number, clientX?: number, clientY?: number) => {
+      userMovedRef.current = true;
       const el = containerRef.current;
       const rect = el?.getBoundingClientRect();
       const anchorX = clientX !== undefined && rect ? clientX - rect.left : containerSize.width / 2;
@@ -247,7 +304,7 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
 
       setAnimateTransition(clientX === undefined);
       setView((prev) => {
-        const nextScale = Math.min(4.8, Math.max(0.32, prev.scale * factor));
+        const nextScale = Math.min(4.8, Math.max(0.28, prev.scale * factor));
         const imgX = (anchorX - prev.tx) / prev.scale;
         const imgY = (anchorY - prev.ty) / prev.scale;
         return {
@@ -421,7 +478,10 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
         if (drag) {
           const dx = e.clientX - drag.startX;
           const dy = e.clientY - drag.startY;
-          if (Math.hypot(dx, dy) > 4) drag.moved = true;
+          if (Math.hypot(dx, dy) > 4) {
+            drag.moved = true;
+            userMovedRef.current = true;
+          }
           const nextTx = drag.origTx + dx;
           const nextTy = drag.origTy + dy;
           setView((prev) => ({
@@ -632,7 +692,7 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
                 <div
                   className="group relative flex items-center cursor-pointer"
                   style={{ transform: 'translate(-13px, -50%)' }}
-                  title={`${tower.name} · ${route?.code ?? tower.routeId}\nVĩ độ: ${tower.latitude}\nKinh độ: ${tower.longitude}\nLoại cột: ${tower.technicalSpecs.towerType || '—'}`}
+                  title={`${tower.name} · ${route?.code ?? tower.routeId}\nVĩ độ: ${tower.latitude}\nKinh độ: ${tower.longitude}\nLoại trụ: ${tower.technicalSpecs.towerType || '—'}`}
                   onMouseDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -832,9 +892,9 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
               {(
                 [
                   { key: 'facilities', label: `Công trình (${facilities.length})` },
-                  { key: 'towers', label: `Marker cột điện (${positionedTowers.length})` },
+                  { key: 'towers', label: `Marker trụ điện (${positionedTowers.length})` },
                   { key: 'powerLines', label: 'Tuyến đường dây 500 kV' },
-                  { key: 'towerLabels', label: 'Nhãn mã cột' },
+                  { key: 'towerLabels', label: 'Nhãn mã trụ' },
                 ] as { key: keyof LayerVisibility; label: string }[]
               ).map((item) => {
                 const enabled = layerVisibility[item.key];
@@ -968,7 +1028,7 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
           <div className="mt-2.5 space-y-1.5 text-xs border-t border-slate-800 pt-2.5">
             {activeTowerPopup.technicalSpecs.towerType && (
               <div className="flex justify-between gap-2">
-                <span className="text-slate-400 shrink-0">Kiểu cột:</span>
+                <span className="text-slate-400 shrink-0">Kiểu trụ:</span>
                 <span className="text-slate-200 text-right">
                   {activeTowerPopup.technicalSpecs.towerType}
                 </span>
@@ -1010,11 +1070,11 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
                     true,
                   )
                 }
-                title="Phóng to sát vị trí cột"
+                title="Phóng to sát vị trí trụ"
                 className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs flex items-center gap-1 cursor-pointer"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
-                Zoom cột
+                Zoom trụ
               </button>
             )}
             <button

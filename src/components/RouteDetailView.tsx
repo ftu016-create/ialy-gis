@@ -3,7 +3,6 @@ import {
   AlertCircle,
   Camera,
   Check,
-  ClipboardList,
   Cpu,
   Edit3,
   FileText,
@@ -26,7 +25,6 @@ import {
 } from '../types/gis';
 import { ROUTE_SPANS } from '../data/technicalData';
 import { ActualImagesSection } from './ActualImagesSection';
-import { InspectionBatchSection } from './InspectionBatchSection';
 
 interface RouteDetailViewProps {
   route: PowerLineRoute;
@@ -132,21 +130,13 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
       icon: <Camera className="w-3.5 h-3.5" />,
     },
     {
-      id: 'inspections',
-      label:
-        draft.inspections.length > 0
-          ? `Đợt kiểm tra (${draft.inspections.length})`
-          : 'Đợt kiểm tra',
-      icon: <ClipboardList className="w-3.5 h-3.5" />,
-    },
-    {
       id: 'defects',
       label: draft.defects.length > 0 ? `Tồn tại (${draft.defects.length})` : 'Tồn tại',
       icon: <AlertCircle className="w-3.5 h-3.5" />,
     },
     {
       id: 'spans',
-      label: routeTowers.length > 0 ? `Khoảng cột (${routeTowers.length})` : 'Khoảng cột',
+      label: routeTowers.length > 0 ? `Khoảng trụ (${routeTowers.length})` : 'Khoảng trụ',
       icon: <Ruler className="w-3.5 h-3.5" />,
     },
   ];
@@ -267,7 +257,7 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-slate-400 mb-1">Số vị trí cột</label>
+                <label className="block text-slate-400 mb-1">Số vị trí trụ</label>
                 <div className="px-2.5 py-2 rounded-lg bg-[#0F1B2E] border border-slate-800 font-mono-tabular text-slate-200">
                   {routeTowers.length} vị trí
                 </div>
@@ -422,7 +412,7 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
                 { key: 'groundWireType', label: 'Dây chống sét' },
                 { key: 'opgwType', label: 'Dây cáp quang (OPGW)' },
                 { key: 'foundationType', label: 'Loại móng trụ' },
-                { key: 'groundingType', label: 'Tiếp địa cột' },
+                { key: 'groundingType', label: 'Tiếp địa trụ' },
                 { key: 'terrainInfo', label: 'Vị trí / Địa hình lắp đặt' },
               ] as { key: keyof PowerLineRoute['technicalSpecs']; label: string }[]
             ).map((field) => (
@@ -448,10 +438,10 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
 
             {(
               [
-                { key: 'towerSummary', label: 'Tổng hợp trụ cột' },
+                { key: 'towerSummary', label: 'Tổng hợp trụ' },
                 { key: 'insulatorInfo', label: 'Sứ cách điện & chuỗi sứ' },
                 { key: 'spacerDamperInfo', label: 'Khung định vị, khóa néo & chống rung' },
-                { key: 'technicalNotes', label: 'Ghi chú kỹ thuật & khoảng cột' },
+                { key: 'technicalNotes', label: 'Ghi chú kỹ thuật & khoảng trụ' },
               ] as { key: keyof PowerLineRoute['technicalSpecs']; label: string }[]
             ).map((field) => (
               <div key={field.key}>
@@ -631,39 +621,7 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
           />
         )}
 
-        {/* TAB 5: ĐỢT KIỂM TRA (GỘP ẢNH KIỂM TRA + KIỂM TRA + MÔ TẢ) */}
-        {activeTab === 'inspections' && (
-          <InspectionBatchSection
-            inspections={draft.inspections}
-            entityLabel={draft.code}
-            defaults={{
-              managementUnit: draft.managementUnit,
-              feederLine: draft.name,
-              fromPosition: draft.technicalSpecs.startPoint,
-              toPosition: draft.technicalSpecs.endPoint,
-            }}
-            suggestions={{
-              managementUnits: [
-                draft.managementUnit,
-                ...routes.map((r) => r.managementUnit),
-              ],
-              positions: towers
-                .filter((t) => t.routeId === draft.id)
-                .sort((a, b) => a.order - b.order)
-                .map((t) =>
-                  t.code === 'Xà Pooc tích'
-                    ? `Xà Pooc tích (${t.id.endsWith('-CT') ? 'CT' : 'OPY'})`
-                    : t.code,
-                ),
-              feederLines: [draft.name, ...routes.map((r) => r.name)],
-            }}
-            readImageFile={readImageFile}
-            onChangeInspections={(next, msg) => handleSave({ ...draft, inspections: next }, msg)}
-            onOpenLightbox={onOpenLightbox}
-          />
-        )}
-
-        {/* TAB 6: LƯU Ý VÀ TỒN TẠI */}
+        {/* TAB 5: LƯU Ý VÀ TỒN TẠI */}
         {activeTab === 'defects' && (
           <div className="space-y-3 text-xs">
             <div className="flex items-center justify-between">
@@ -844,7 +802,7 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
           </div>
         )}
 
-        {/* TAB 7: KHOẢNG CỘT & DANH SÁCH CỘT */}
+        {/* TAB 7: KHOẢNG TRỤ & DANH SÁCH TRỤ */}
         {activeTab === 'spans' && (
           <div className="space-y-4 text-xs">
             {spanData && (
@@ -874,7 +832,7 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="font-semibold text-slate-200">
-                  Danh sách vị trí cột thuộc tuyến ({routeTowers.length})
+                  Danh sách vị trí trụ thuộc tuyến ({routeTowers.length})
                 </span>
                 <span className="text-[11px] font-mono-tabular text-slate-400">
                   {routeTowers.filter((t) => t.latitude !== null && t.longitude !== null).length}/
@@ -896,7 +854,7 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
                     <div className="min-w-0">
                       <div className="font-medium text-slate-100 truncate">{towerDisplay}</div>
                       <div className="text-[11px] text-slate-400 truncate">
-                        {t.technicalSpecs.towerType || 'Chưa cập nhật loại cột'}
+                        {t.technicalSpecs.towerType || 'Chưa cập nhật loại trụ'}
                       </div>
                     </div>
                     <span

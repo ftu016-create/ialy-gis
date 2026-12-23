@@ -1,6 +1,6 @@
 import { Facility, GisDataset, PowerLineRoute, Tower } from '../types/gis';
 
-export const DATASET_SCHEMA_VERSION = 5;
+export const DATASET_SCHEMA_VERSION = 6;
 const DEFAULT_UPDATED_AT = '2026-12-22';
 
 interface TowerSeed {
@@ -166,7 +166,7 @@ export const INITIAL_ROUTES: PowerLineRoute[] = [
     startPoint: 'Trạm chuyển tiếp (NMTĐ Ialy)',
     endPoint: 'Trạm phân phối OPY 500kV',
     description:
-      'Tuyến ĐDK 500 kV 1L từ Trạm chuyển tiếp đến Trạm phân phối OPY 500kV. Tổng chiều dài: 2,432 km. Gồm 6 trụ cột vận hành (1L1 → 1L6) và 02 Xà Pooc tích đầu/cuối.',
+      'Tuyến ĐDK 500 kV 1L từ Trạm chuyển tiếp đến Trạm phân phối OPY 500kV. Tổng chiều dài: 2,432 km. Gồm 6 trụ vận hành (1L1 → 1L6) và 02 Xà Pooc tích đầu/cuối.',
     managementUnit: 'Công ty Thủy điện Ialy',
     updatedAt: DEFAULT_UPDATED_AT,
     status: 'Đã hoàn thiện hồ sơ',
@@ -180,7 +180,7 @@ export const INITIAL_ROUTES: PowerLineRoute[] = [
       groundWireType: 'TK70 (2,87 tấn riêng ĐDK 1L; tổng 02 ĐDK: 4,4 tấn)',
       opgwType: 'OPGW-08',
       towerSummary:
-        'Cột thép mạ kẽm, tổ hợp. 06 trụ vận hành (1L1: 1NT-530B; 1L2: N3T-531A; 1L3: N3T-527A; 1L4: N3T-525A; 1L5: N3T-527B; 1L6: N3T-525B) và 02 Xà Pooc tích đầu/cuối.',
+        'Trụ thép mạ kẽm, tổ hợp. 06 trụ vận hành (1L1: 1NT-530B; 1L2: N3T-531A; 1L3: N3T-527A; 1L4: N3T-525A; 1L5: N3T-527B; 1L6: N3T-525B) và 02 Xà Pooc tích đầu/cuối.',
       foundationType: IALY_FOUNDATION,
       groundingType: 'Hình tia kiểu TĐ-3 và TĐ-1 mạ kẽm (bảng trụ: 1L1: TĐ-3; 1L2–1L6: 3TĐ-2)',
       insulatorInfo:
@@ -188,7 +188,7 @@ export const INITIAL_ROUTES: PowerLineRoute[] = [
       spacerDamperInfo: 'Tổng 02 ĐDK (1L & 2L): 147 khung định vị dây dẫn',
       terrainInfo: 'Các trụ được lắp đặt trên các sườn núi cao',
       technicalNotes:
-        'Khoảng cột: CT→1L1: 522 m; 1L1→1L2: 382 m; 1L2→1L3: 506 m; 1L3→1L4: 251 m; 1L4→1L5: 300 m; 1L5→1L6: 431 m; 1L6→OPY: 40 m.',
+        'Khoảng trụ: CT→1L1: 522 m; 1L1→1L2: 382 m; 1L2→1L3: 506 m; 1L3→1L4: 251 m; 1L4→1L5: 300 m; 1L5→1L6: 431 m; 1L6→OPY: 40 m.',
     },
     operationalSpecs: {
       voltage: '500 kV',
@@ -209,7 +209,7 @@ export const INITIAL_ROUTES: PowerLineRoute[] = [
     startPoint: 'Trạm chuyển tiếp (NMTĐ Ialy)',
     endPoint: 'Trạm phân phối OPY 500kV',
     description:
-      'Tuyến ĐDK 500 kV 2L từ Trạm chuyển tiếp đến Trạm phân phối OPY 500kV. Tổng chiều dài: 2,243 km. Gồm 6 trụ cột vận hành (2L1 → 2L6) và 02 Xà Pooc tích đầu/cuối (Xà Pooc tích phía OPY chưa cập nhật tọa độ).',
+      'Tuyến ĐDK 500 kV 2L từ Trạm chuyển tiếp đến Trạm phân phối OPY 500kV. Tổng chiều dài: 2,243 km. Gồm 6 trụ vận hành (2L1 → 2L6) và 02 Xà Pooc tích đầu/cuối (Xà Pooc tích phía OPY chưa cập nhật tọa độ).',
     managementUnit: 'Công ty Thủy điện Ialy',
     updatedAt: DEFAULT_UPDATED_AT,
     status: 'Đang cập nhật hồ sơ',
@@ -223,7 +223,7 @@ export const INITIAL_ROUTES: PowerLineRoute[] = [
       groundWireType: 'TK70 (1,6 tấn riêng ĐDK 2L; tổng 02 ĐDK: 4,4 tấn)',
       opgwType: 'OPGW-08',
       towerSummary:
-        'Cột thép mạ kẽm, tổ hợp. 06 trụ vận hành (2L1: 1NT-530B; 2L2: N3T-531A; 2L3: N3T-527A; 2L4: N3T-525A; 2L5: N3T-527B; 2L6: N3T-527B) và 02 Xà Pooc tích đầu/cuối.',
+        'Trụ thép mạ kẽm, tổ hợp. 06 trụ vận hành (2L1: 1NT-530B; 2L2: N3T-531A; 2L3: N3T-527A; 2L4: N3T-525A; 2L5: N3T-527B; 2L6: N3T-527B) và 02 Xà Pooc tích đầu/cuối.',
       foundationType: IALY_FOUNDATION,
       groundingType: 'Hình tia kiểu TĐ-3 và TĐ-1 mạ kẽm (bảng trụ: 2L1: TĐ-3; 2L2–2L6: 3TĐ-2)',
       insulatorInfo:
@@ -231,7 +231,7 @@ export const INITIAL_ROUTES: PowerLineRoute[] = [
       spacerDamperInfo: 'Tổng 02 ĐDK (1L & 2L): 147 khung định vị dây dẫn',
       terrainInfo: 'Các trụ được lắp đặt trên các sườn núi cao',
       technicalNotes:
-        'Khoảng cột: CT→2L1: 565 m; 2L1→2L2: 213 m; 2L2→2L3: 460 m; 2L3→2L4: 276 m; 2L4→2L5: 266 m; 2L5→2L6: 423 m; 2L6→OPY: 40 m. Ghi chú: Xà Pooc tích phía OPY chưa cập nhật tọa độ.',
+        'Khoảng trụ: CT→2L1: 565 m; 2L1→2L2: 213 m; 2L2→2L3: 460 m; 2L3→2L4: 276 m; 2L4→2L5: 266 m; 2L5→2L6: 423 m; 2L6→OPY: 40 m. Ghi chú: Xà Pooc tích phía OPY chưa cập nhật tọa độ.',
     },
     operationalSpecs: {
       voltage: '500 kV',
@@ -252,7 +252,7 @@ export const INITIAL_ROUTES: PowerLineRoute[] = [
     startPoint: 'Trạm GIS NMTĐ Ialy mở rộng',
     endPoint: 'Xà Pooctich Trạm OPY 500kV',
     description:
-      'Tuyến ĐDK 500 kV (ĐD 575) từ Trạm GIS NMTĐ Ialy mở rộng đến Xà Pooctich Trạm OPY 500kV. Tổng chiều dài: 1,81 km. Gồm 5 trụ cột (VT1 → VT5).',
+      'Tuyến ĐDK 500 kV (ĐD 575) từ Trạm GIS NMTĐ Ialy mở rộng đến Xà Pooctich Trạm OPY 500kV. Tổng chiều dài: 1,81 km. Gồm 5 trụ (VT1 → VT5).',
     managementUnit: 'Công ty Thủy điện Ialy',
     updatedAt: DEFAULT_UPDATED_AT,
     status: 'Đã hoàn thiện hồ sơ',
@@ -266,7 +266,7 @@ export const INITIAL_ROUTES: PowerLineRoute[] = [
       groundWireType: 'Phlox 116 (313 m)',
       opgwType: 'OPGW-120 (1.977 m)',
       towerSummary:
-        'Néo thép một mạch, mạ kẽm, tổ hợp. VT1: PI 34C (01 cột); VT2, VT3, VT4, VT5: N511-66C chân lệch (04 cột).',
+        'Néo thép một mạch, mạ kẽm, tổ hợp. VT1: PI 34C (01 trụ); VT2, VT3, VT4, VT5: N511-66C chân lệch (04 trụ).',
       foundationType:
         'BTCT đổ tại chỗ: VT1 (2x MB10x10-6.6-4.34); VT2 (4T50-48M); VT3 (4T50-38); VT4 (2T50-48/2T65-48); VT5 (4T55-56).',
       groundingType: 'Kiểu RS 4 (trụ VT1); kiểu RS 12D (móng trụ VT2, VT3, VT4, VT5)',
@@ -276,7 +276,7 @@ export const INITIAL_ROUTES: PowerLineRoute[] = [
         'Khung định vị FJZ-445/250 (213 bộ); khóa néo NY-330/43; chống rung dây dẫn FR 3 (144 cái/bộ); chống rung dây chống sét FR 1 (04 bộ).',
       terrainInfo: 'Khu vực xuất tuyến từ Trạm GIS NMTĐ Ialy mở rộng về Trạm OPY 500kV',
       technicalNotes:
-        'Khoảng cột: VT1→VT2: 245,2 m; VT2→VT3: 366 m; VT3→VT4: 364,4 m; VT4→VT5: 789,6 m; VT5→Xà Pooctich OPY: 44,8 m.',
+        'Khoảng trụ: VT1→VT2: 245,2 m; VT2→VT3: 366 m; VT3→VT4: 364,4 m; VT4→VT5: 789,6 m; VT5→Xà Pooctich OPY: 44,8 m.',
     },
     operationalSpecs: {
       voltage: '500 kV',
@@ -315,7 +315,7 @@ export const INITIAL_TOWERS: Tower[] = [
   createTowerFromSeed({
     id: '1L1',
     code: '1L1',
-    name: 'Cột 1L1',
+    name: 'Trụ 1L1',
     routeId: '1L',
     order: 2,
     latitude: 14.21807139956704,
@@ -335,7 +335,7 @@ export const INITIAL_TOWERS: Tower[] = [
   createTowerFromSeed({
     id: '1L2',
     code: '1L2',
-    name: 'Cột 1L2',
+    name: 'Trụ 1L2',
     routeId: '1L',
     order: 3,
     latitude: 14.215413332650014,
@@ -355,7 +355,7 @@ export const INITIAL_TOWERS: Tower[] = [
   createTowerFromSeed({
     id: '1L3',
     code: '1L3',
-    name: 'Cột 1L3',
+    name: 'Trụ 1L3',
     routeId: '1L',
     order: 4,
     latitude: 14.212086215100312,
@@ -375,7 +375,7 @@ export const INITIAL_TOWERS: Tower[] = [
   createTowerFromSeed({
     id: '1L4',
     code: '1L4',
-    name: 'Cột 1L4',
+    name: 'Trụ 1L4',
     routeId: '1L',
     order: 5,
     latitude: 14.21077207870105,
@@ -395,7 +395,7 @@ export const INITIAL_TOWERS: Tower[] = [
   createTowerFromSeed({
     id: '1L5',
     code: '1L5',
-    name: 'Cột 1L5',
+    name: 'Trụ 1L5',
     routeId: '1L',
     order: 6,
     latitude: 14.209127633548276,
@@ -415,7 +415,7 @@ export const INITIAL_TOWERS: Tower[] = [
   createTowerFromSeed({
     id: '1L6',
     code: '1L6',
-    name: 'Cột 1L6',
+    name: 'Trụ 1L6',
     routeId: '1L',
     order: 7,
     latitude: 14.208427459773768,
@@ -477,7 +477,7 @@ export const INITIAL_TOWERS: Tower[] = [
   createTowerFromSeed({
     id: '2L1',
     code: '2L1',
-    name: 'Cột 2L1',
+    name: 'Trụ 2L1',
     routeId: '2L',
     order: 2,
     latitude: 14.217180884675267,
@@ -497,7 +497,7 @@ export const INITIAL_TOWERS: Tower[] = [
   createTowerFromSeed({
     id: '2L2',
     code: '2L2',
-    name: 'Cột 2L2',
+    name: 'Trụ 2L2',
     routeId: '2L',
     order: 3,
     latitude: 14.215642636309148,
@@ -517,7 +517,7 @@ export const INITIAL_TOWERS: Tower[] = [
   createTowerFromSeed({
     id: '2L3',
     code: '2L3',
-    name: 'Cột 2L3',
+    name: 'Trụ 2L3',
     routeId: '2L',
     order: 4,
     latitude: 14.21256115537023,
@@ -537,7 +537,7 @@ export const INITIAL_TOWERS: Tower[] = [
   createTowerFromSeed({
     id: '2L4',
     code: '2L4',
-    name: 'Cột 2L4',
+    name: 'Trụ 2L4',
     routeId: '2L',
     order: 5,
     latitude: 14.211079087395534,
@@ -557,7 +557,7 @@ export const INITIAL_TOWERS: Tower[] = [
   createTowerFromSeed({
     id: '2L5',
     code: '2L5',
-    name: 'Cột 2L5',
+    name: 'Trụ 2L5',
     routeId: '2L',
     order: 6,
     latitude: 14.209607410294282,
@@ -577,7 +577,7 @@ export const INITIAL_TOWERS: Tower[] = [
   createTowerFromSeed({
     id: '2L6',
     code: '2L6',
-    name: 'Cột 2L6',
+    name: 'Trụ 2L6',
     routeId: '2L',
     order: 7,
     latitude: 14.20899790434548,
@@ -619,7 +619,7 @@ export const INITIAL_TOWERS: Tower[] = [
   createTowerFromSeed({
     id: 'VT1',
     code: 'VT1',
-    name: 'Cột VT1',
+    name: 'Trụ VT1',
     routeId: '575',
     order: 1,
     latitude: 14.220006754795806,
@@ -639,7 +639,7 @@ export const INITIAL_TOWERS: Tower[] = [
   createTowerFromSeed({
     id: 'VT2',
     code: 'VT2',
-    name: 'Cột VT2',
+    name: 'Trụ VT2',
     routeId: '575',
     order: 2,
     latitude: 14.217112989370195,
@@ -653,13 +653,13 @@ export const INITIAL_TOWERS: Tower[] = [
     groundingType: 'RS 12D',
     anchorBoltType: '',
     spanInfo: 'VT1 → VT2: 245,2 m · VT2 → VT3: 366 m',
-    technicalNotes: 'Cột chân lệch, loại N511-66C.',
+    technicalNotes: 'Trụ chân lệch, loại N511-66C.',
     operationalNotes: IMR_OPS_NOTE,
   }),
   createTowerFromSeed({
     id: 'VT3',
     code: 'VT3',
-    name: 'Cột VT3',
+    name: 'Trụ VT3',
     routeId: '575',
     order: 3,
     latitude: 14.215124232995757,
@@ -673,13 +673,13 @@ export const INITIAL_TOWERS: Tower[] = [
     groundingType: 'RS 12D',
     anchorBoltType: '',
     spanInfo: 'VT2 → VT3: 366 m · VT3 → VT4: 364,4 m',
-    technicalNotes: 'Cột chân lệch, loại N511-66C.',
+    technicalNotes: 'Trụ chân lệch, loại N511-66C.',
     operationalNotes: IMR_OPS_NOTE,
   }),
   createTowerFromSeed({
     id: 'VT4',
     code: 'VT4',
-    name: 'Cột VT4',
+    name: 'Trụ VT4',
     routeId: '575',
     order: 4,
     latitude: 14.212433054029018,
@@ -693,13 +693,13 @@ export const INITIAL_TOWERS: Tower[] = [
     groundingType: 'RS 12D',
     anchorBoltType: '',
     spanInfo: 'VT3 → VT4: 364,4 m · VT4 → VT5: 789,6 m',
-    technicalNotes: 'Cột chân lệch, loại N511-66C.',
+    technicalNotes: 'Trụ chân lệch, loại N511-66C.',
     operationalNotes: IMR_OPS_NOTE,
   }),
   createTowerFromSeed({
     id: 'VT5',
     code: 'VT5',
-    name: 'Cột VT5',
+    name: 'Trụ VT5',
     routeId: '575',
     order: 5,
     latitude: 14.209650865066534,

@@ -19,6 +19,7 @@ interface TowerContextMenuProps {
   y: number;
   onClose: () => void;
   onSelectTab: (tower: Tower, tab: TowerDetailTab, startEdit?: boolean) => void;
+  onOpenInspections: (tower: Tower) => void;
   onDeleteTower: (tower: Tower) => void;
 }
 
@@ -28,6 +29,7 @@ export const TowerContextMenu: React.FC<TowerContextMenuProps> = ({
   y,
   onClose,
   onSelectTab,
+  onOpenInspections,
   onDeleteTower,
 }) => {
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -87,9 +89,9 @@ export const TowerContextMenu: React.FC<TowerContextMenuProps> = ({
     },
     {
       id: 'inspections',
-      label: '5. Đợt kiểm tra (ảnh & mô tả)',
+      label: '5. Đợt kiểm tra (mở cửa sổ)',
       icon: <ClipboardList className="w-3.5 h-3.5 text-amber-400" />,
-      action: () => onSelectTab(tower, 'inspections', false),
+      action: () => onOpenInspections(tower),
     },
     {
       id: 'defects',
@@ -134,7 +136,7 @@ export const TowerContextMenu: React.FC<TowerContextMenuProps> = ({
         <span className="text-xs font-semibold text-white truncate">
           {tower.code === 'Xà Pooc tích'
             ? `Xà Pooc tích (${tower.id.endsWith('-CT') ? 'CT' : 'OPY'})`
-            : `Cột ${tower.code}`}
+            : `Trụ ${tower.code}`}
         </span>
         <span className="text-[11px] font-mono-tabular text-slate-400 shrink-0">
           Tuyến {tower.routeId}

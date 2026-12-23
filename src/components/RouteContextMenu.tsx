@@ -19,6 +19,7 @@ interface RouteContextMenuProps {
   y: number;
   onClose: () => void;
   onSelectTab: (route: PowerLineRoute, tab: RouteDetailTab, startEdit?: boolean) => void;
+  onOpenInspections: (route: PowerLineRoute) => void;
   onDeleteRoute: (route: PowerLineRoute) => void;
 }
 
@@ -28,6 +29,7 @@ export const RouteContextMenu: React.FC<RouteContextMenuProps> = ({
   y,
   onClose,
   onSelectTab,
+  onOpenInspections,
   onDeleteRoute,
 }) => {
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -87,9 +89,9 @@ export const RouteContextMenu: React.FC<RouteContextMenuProps> = ({
     },
     {
       id: 'inspections',
-      label: '5. Đợt kiểm tra (ảnh & mô tả)',
+      label: '5. Đợt kiểm tra (mở cửa sổ)',
       icon: <ClipboardList className="w-3.5 h-3.5 text-amber-400" />,
-      action: () => onSelectTab(route, 'inspections', false),
+      action: () => onOpenInspections(route),
     },
     {
       id: 'defects',
@@ -99,7 +101,7 @@ export const RouteContextMenu: React.FC<RouteContextMenuProps> = ({
     },
     {
       id: 'spans',
-      label: '7. Khoảng cột & danh sách cột',
+      label: '7. Khoảng trụ & danh sách trụ',
       icon: <Ruler className="w-3.5 h-3.5 text-sky-400" />,
       action: () => onSelectTab(route, 'spans', false),
     },

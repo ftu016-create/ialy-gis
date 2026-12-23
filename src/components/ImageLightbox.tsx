@@ -53,7 +53,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         <div className="flex-1 overflow-auto flex items-center justify-center bg-black/60 p-4">
           <img
             src={src}
-            alt={caption || 'Hình ảnh cột điện'}
+            alt={caption || 'Hình ảnh trụ điện'}
             className="max-w-full max-h-[76vh] object-contain rounded"
           />
         </div>

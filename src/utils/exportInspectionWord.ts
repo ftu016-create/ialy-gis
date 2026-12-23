@@ -2,8 +2,10 @@ import {
   AlignmentType,
   BorderStyle,
   Document,
+  ImageRun,
   LeaderType,
   Packer,
+  PageBreak,
   Paragraph,
   TabStopType,
   Table,
@@ -14,6 +16,7 @@ import {
   WidthType,
 } from 'docx';
 import {
+  InspectionImageItem,
   InspectionRecord,
   InspectionReportData,
   InspectionShift,
@@ -408,6 +411,285 @@ function buildReportFromRecord(
   return base;
 }
 
+interface PreparedImage {
+  data: Uint8Array;
+  type: 'jpg' | 'png' | 'gif' | 'bmp';
+  width: number;
+  height: number;
+  caption: string;
+  capturedAt: string;
+}
+
+function getRecordImages(record: InspectionRecord): InspectionImageItem[] {
+  if (record.imageItems && record.imageItems.length > 0) {
+    return record.imageItems.filter((img) => Boolean(img?.dataUrl));
+  }
+  return (record.images ?? [])
+    .filter(Boolean)
+    .map((src, idx) => ({
+      id: `${record.id}-img-${idx}`,
+      dataUrl: src,
+      caption: `Ảnh kiểm tra ${idx + 1}`,
+      capturedAt: record.date || '',
+    }));
+}
+
+function dataUrlToUint8Array(dataUrl: string): { bytes: Uint8Array; mime: string } | null {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) return null;
+  const header = dataUrl.slice(0, commaIdx);
+  const base64 = dataUrl.slice(commaIdx + 1);
+  const mimeMatch = header.match(/data:([^;]+);base64/i);
+  if (!mimeMatch) return null;
+  try {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return { bytes, mime: mimeMatch[1].toLowerCase() };
+  } catch {
+    return null;
+  }
+}
+
+function mimeToDocxImageType(mime: string): 'jpg' | 'png' | 'gif' | 'bmp' | null {
+  if (mime === 'image/jpeg' || mime === 'image/jpg') return 'jpg';
+  if (mime === 'image/png') return 'png';
+  if (mime === 'image/gif') return 'gif';
+  if (mime === 'image/bmp') return 'bmp';
+  return null;
+}
+
+function fitDimensions(
+  natW: number,
+  natH: number,
+  maxW: number,
+  maxH: number,
+): { width: number; height: number } {
+  const safeW = Math.max(1, natW);
+  const safeH = Math.max(1, natH);
+  const ratio = Math.min(maxW / safeW, maxH / safeH, 1);
+  return {
+    width: Math.max(1, Math.round(safeW * ratio)),
+    height: Math.max(1, Math.round(safeH * ratio)),
+  };
+}
+
+async function prepareImageForDocx(item: InspectionImageItem): Promise<PreparedImage | null> {
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.crossOrigin = 'anonymous';
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Image load failed'));
+      el.src = item.dataUrl;
+    });
+
+    const natW = img.naturalWidth || img.width || 800;
+    const natH = img.naturalHeight || img.height || 600;
+
+    if (item.dataUrl.startsWith('data:')) {
+      const parsed = dataUrlToUint8Array(item.dataUrl);
+      const docxType = parsed ? mimeToDocxImageType(parsed.mime) : null;
+      if (parsed && docxType) {
+        return {
+          data: parsed.bytes,
+          type: docxType,
+          width: natW,
+          height: natH,
+          caption: item.caption || '',
+          capturedAt: item.capturedAt || '',
+        };
+      }
+    }
+
+    // Fallback: re-encode (handles webp, blob URLs, or other formats) to JPEG for universal Word support
+    const maxEdge = 1400;
+    const scale = Math.max(natW, natH) > maxEdge ? maxEdge / Math.max(natW, natH) : 1;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(natW * scale));
+    canvas.height = Math.max(1, Math.round(natH * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const jpegUrl = canvas.toDataURL('image/jpeg', 0.88);
+    const parsed = dataUrlToUint8Array(jpegUrl);
+    if (!parsed) return null;
+
+    return {
+      data: parsed.bytes,
+      type: 'jpg',
+      width: canvas.width,
+      height: canvas.height,
+      caption: item.caption || '',
+      capturedAt: item.capturedAt || '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function buildImagesAppendix(
+  record: InspectionRecord,
+  dateDisplay: string,
+): Promise<(Paragraph | Table)[]> {
+  const rawItems = getRecordImages(record);
+  if (rawItems.length === 0) return [];
+
+  const prepared: PreparedImage[] = [];
+  for (const item of rawItems) {
+    const img = await prepareImageForDocx(item);
+    if (img) prepared.push(img);
+  }
+  if (prepared.length === 0) return [];
+
+  const headerElements: (Paragraph | Table)[] = [
+    new Paragraph({
+      children: [new PageBreak()],
+    }),
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { before: 40, after: 80, line: 300 },
+      children: [makeRun('PHỤ LỤC HÌNH ẢNH ĐÍNH KÈM', { bold: true })],
+    }),
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { before: 0, after: 200, line: 280 },
+      children: [
+        makeRun(
+          `(Đính kèm Phiếu kiểm tra ngày ${dateDisplay} — Tổng số: ${prepared.length} ảnh)`,
+          { italics: true },
+        ),
+      ],
+    }),
+  ];
+
+  // Single image: render large and centered
+  if (prepared.length === 1) {
+    const img = prepared[0];
+    const dims = fitDimensions(img.width, img.height, 520, 390);
+    const captionText = img.caption.trim() || 'Ảnh kiểm tra 1';
+    const dateSuffix = formatVnDate(img.capturedAt);
+    return [
+      ...headerElements,
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 60, after: 80 },
+        children: [
+          new ImageRun({
+            type: img.type,
+            data: img.data,
+            transformation: dims,
+          }),
+        ],
+      }),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 40, after: 120, line: 280 },
+        children: [
+          makeRun(`Hình 1: `, { bold: true }),
+          makeRun(dateSuffix ? `${captionText} (${dateSuffix})` : captionText, {
+            italics: true,
+          }),
+        ],
+      }),
+    ];
+  }
+
+  // Multiple images: crisp 2-column grid matching CONTENT_WIDTH (9071 twips = 16 cm)
+  const colWidth = Math.floor(CONTENT_WIDTH / 2);
+  const colWidths = [colWidth, CONTENT_WIDTH - colWidth];
+  const cellBorder = {
+    style: BorderStyle.SINGLE,
+    size: 4,
+    color: 'CBD5E1',
+  };
+  const noBorder = {
+    style: BorderStyle.NONE,
+    size: 0,
+    color: 'FFFFFF',
+  };
+  const framedBorders = {
+    top: cellBorder,
+    bottom: cellBorder,
+    left: cellBorder,
+    right: cellBorder,
+  };
+  const emptyBorders = {
+    top: noBorder,
+    bottom: noBorder,
+    left: noBorder,
+    right: noBorder,
+  };
+
+  const makeImageCell = (img: PreparedImage | null, index: number, width: number): TableCell => {
+    if (!img) {
+      return new TableCell({
+        width: { size: width, type: WidthType.DXA },
+        borders: emptyBorders,
+        children: [new Paragraph({ children: [] })],
+      });
+    }
+
+    const dims = fitDimensions(img.width, img.height, 268, 220);
+    const captionText = img.caption.trim() || `Ảnh kiểm tra ${index + 1}`;
+    const dateSuffix = formatVnDate(img.capturedAt);
+
+    return new TableCell({
+      width: { size: width, type: WidthType.DXA },
+      borders: framedBorders,
+      verticalAlign: VerticalAlign.TOP,
+      margins: { top: 100, bottom: 100, left: 90, right: 90 },
+      children: [
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 20, after: 60 },
+          children: [
+            new ImageRun({
+              type: img.type,
+              data: img.data,
+              transformation: dims,
+            }),
+          ],
+        }),
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 20, after: 0, line: 260 },
+          children: [
+            makeRun(`Hình ${index + 1}: `, { bold: true }),
+            makeRun(dateSuffix ? `${captionText} (${dateSuffix})` : captionText, {
+              italics: true,
+            }),
+          ],
+        }),
+      ],
+    });
+  };
+
+  const rows: TableRow[] = [];
+  for (let i = 0; i < prepared.length; i += 2) {
+    rows.push(
+      new TableRow({
+        cantSplit: true,
+        children: [
+          makeImageCell(prepared[i], i, colWidths[0]),
+          makeImageCell(prepared[i + 1] ?? null, i + 1, colWidths[1]),
+        ],
+      }),
+    );
+  }
+
+  return [
+    ...headerElements,
+    new Table({
+      width: { size: CONTENT_WIDTH, type: WidthType.DXA },
+      columnWidths: colWidths,
+      rows,
+    }),
+  ];
+}
+
 export async function exportInspectionRecordToWord(
   record: InspectionRecord,
   options: { fallbackUnit?: string; fallbackFeeder?: string; filePrefix?: string } = {},
@@ -518,7 +800,7 @@ export async function exportInspectionRecordToWord(
         report.dayItems.corridorTrees,
       ),
       ...makeLabeledField(
-        'b) Cột',
+        'b) Trụ',
         '(ghi vị trí cần xử lý như nghiêng, biến dạng, nứt hoặc mất thanh, các biển báo..., các nội dung cần xử lý)',
         report.dayItems.tower,
       ),
@@ -528,7 +810,7 @@ export async function exportInspectionRecordToWord(
         report.dayItems.crossArm,
       ),
       ...makeLabeledField(
-        'd) Móng cột',
+        'd) Móng trụ',
         '(ghi các vị trí cần xử lý như lún, nứt, sói, lở, tình trạng bất thường, đất khu vực xung quanh, nội dung cần xử lý)',
         report.dayItems.foundation,
       ),
@@ -704,6 +986,12 @@ export async function exportInspectionRecordToWord(
 
   // Signature block (2 columns, borderless, bold centered)
   children.push(buildSignatureTable());
+
+  // Append attached inspection images on a new page when present
+  const imageAppendix = await buildImagesAppendix(record, dateDisplay);
+  if (imageAppendix.length > 0) {
+    children.push(...imageAppendix);
+  }
 
   const doc = new Document({
     styles: {

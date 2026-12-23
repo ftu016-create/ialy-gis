@@ -23,6 +23,7 @@ import { RightDetailPanel } from './components/RightDetailPanel';
 import { TowerContextMenu } from './components/TowerContextMenu';
 import { RouteContextMenu } from './components/RouteContextMenu';
 import { DataManagerModal } from './components/DataManagerModal';
+import { InspectionManagerModal } from './components/InspectionManagerModal';
 import { BackupRestoreModal } from './components/BackupRestoreModal';
 import { ImageLightbox } from './components/ImageLightbox';
 
@@ -42,6 +43,10 @@ function AppContent() {
     showAddTower: boolean;
     showAddRoute: boolean;
   }>({ open: false, section: 'towers', showAddTower: false, showAddRoute: false });
+  const [inspectionModalState, setInspectionModalState] = useState<{
+    open: boolean;
+    initialTarget: { kind: 'route' | 'tower'; id: string } | null;
+  }>({ open: false, initialTarget: null });
   const [backupModalOpen, setBackupModalOpen] = useState(false);
 
   // Map layer & route visibility
@@ -168,6 +173,13 @@ function AppContent() {
     [dataset.routes, selectedRouteId],
   );
 
+  const totalInspections = useMemo(
+    () =>
+      dataset.routes.reduce((sum, r) => sum + r.inspections.length, 0) +
+      dataset.towers.reduce((sum, t) => sum + t.inspections.length, 0),
+    [dataset.routes, dataset.towers],
+  );
+
   const handleSelectFacility = useCallback((facility: Facility) => {
     setSelectedTowerId(null);
     setSelectedFacilityId(facility.id);
@@ -254,7 +266,7 @@ function AppContent() {
         });
       } else {
         setActiveTowerTab('location');
-        showToast(`Cột ${tower.code} chưa cập nhật tọa độ.`);
+        showToast(`Trụ ${tower.code} chưa cập nhật tọa độ.`);
       }
     },
     [showToast],
@@ -298,7 +310,7 @@ function AppContent() {
         setIsRightPanelOpen(false);
       }
       setDeleteConfirmTower(null);
-      showToast(`Đã xóa hồ sơ cột ${tower.code}.`);
+      showToast(`Đã xóa hồ sơ trụ ${tower.code}.`);
     },
     [persistDataset, selectedTowerId, showToast],
   );
@@ -314,7 +326,7 @@ function AppContent() {
         next.add(tower.routeId);
         return next;
       });
-      showToast(`Đã thêm hồ sơ cột ${tower.code}.`);
+      showToast(`Đã thêm hồ sơ trụ ${tower.code}.`);
     },
     [persistDataset, showToast],
   );
@@ -398,7 +410,7 @@ function AppContent() {
       setSelectedTowerId(updated.id);
       setActiveTowerTab('location');
       setIsRightPanelOpen(true);
-      showToast(`Đã cập nhật tọa độ cho cột ${updated.code}.`);
+      showToast(`Đã cập nhật tọa độ cho trụ ${updated.code}.`);
     },
     [pickingTower, handleUpdateTower, showToast],
   );
@@ -411,8 +423,12 @@ function AppContent() {
         towers={dataset.towers}
         isSidebarOpen={isSidebarOpen}
         isFullscreen={isFullscreen}
+        totalInspections={totalInspections}
         onToggleSidebar={() => setIsSidebarOpen((v) => !v)}
         onToggleFullscreen={handleToggleFullscreen}
+        onOpenInspections={() =>
+          setInspectionModalState({ open: true, initialTarget: null })
+        }
         onOpenDataManager={() =>
           setDataModalState({
             open: true,
@@ -547,7 +563,7 @@ function AppContent() {
             }
             onStartPickCoord={(tower) => {
               setPickingTower(tower);
-              showToast(`Nhấn lên bản đồ để chọn tọa độ cho cột ${tower.code}.`);
+              showToast(`Nhấn lên bản đồ để chọn tọa độ cho trụ ${tower.code}.`);
             }}
             onOpenLightbox={(src, caption, capturedAt) =>
               setLightbox({ src, caption, capturedAt })
@@ -566,6 +582,12 @@ function AppContent() {
           onSelectTab={(tower, tab, startEdit) =>
             handleOpenTowerDetail(tower, tab, Boolean(startEdit))
           }
+          onOpenInspections={(tower) =>
+            setInspectionModalState({
+              open: true,
+              initialTarget: { kind: 'tower', id: tower.id },
+            })
+          }
           onDeleteTower={(tower) => setDeleteConfirmTower(tower)}
         />
       )}
@@ -579,6 +601,12 @@ function AppContent() {
           onClose={() => setRouteContextMenu(null)}
           onSelectTab={(route, tab, startEdit) =>
             handleOpenRouteDetail(route, tab, Boolean(startEdit))
+          }
+          onOpenInspections={(route) =>
+            setInspectionModalState({
+              open: true,
+              initialTarget: { kind: 'route', id: route.id },
+            })
           }
           onDeleteRoute={(route) => setDeleteConfirmRoute(route)}
         />
@@ -595,10 +623,10 @@ function AppContent() {
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-sm font-semibold text-white">
-              Xác nhận xóa hồ sơ cột
+              Xác nhận xóa hồ sơ trụ
             </h3>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Bạn có chắc chắn muốn xóa hồ sơ cột{' '}
+              Bạn có chắc chắn muốn xóa hồ sơ trụ{' '}
               <strong className="font-mono-tabular text-white">
                 {deleteConfirmTower.code}
               </strong>{' '}
@@ -687,6 +715,22 @@ function AppContent() {
           onDeleteRoute={handleDeleteRoute}
           onUpdateFacility={handleUpdateFacility}
           onOpenLightbox={(src, caption) => setLightbox({ src, caption })}
+        />
+      )}
+
+      {/* Inspection Batch Manager Modal (standalone outside detail panels) */}
+      {inspectionModalState.open && (
+        <InspectionManagerModal
+          dataset={dataset}
+          initialTarget={inspectionModalState.initialTarget}
+          onClose={() =>
+            setInspectionModalState({ open: false, initialTarget: null })
+          }
+          onUpdateRoute={handleUpdateRoute}
+          onUpdateTower={handleUpdateTower}
+          onOpenLightbox={(src, caption, capturedAt) =>
+            setLightbox({ src, caption, capturedAt })
+          }
         />
       )}
 

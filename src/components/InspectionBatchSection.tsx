@@ -49,6 +49,9 @@ interface InspectionBatchSectionProps {
   entityLabel: string;
   defaults?: InspectionBatchDefaults;
   suggestions?: InspectionBatchSuggestions;
+  initialEditingId?: string | null;
+  initialShowNew?: boolean;
+  onConsumedInitial?: () => void;
   readImageFile: (file: File) => Promise<string>;
   onChangeInspections: (next: InspectionRecord[], message: string) => void;
   onOpenLightbox: (src: string, caption?: string, capturedAt?: string) => void;
@@ -232,7 +235,7 @@ const DAY_FIELDS: {
   },
   {
     key: 'tower',
-    label: 'b) Cột',
+    label: 'b) Trụ',
     hint: 'Ghi vị trí cần xử lý như nghiêng, biến dạng, nứt hoặc mất thanh, các biển báo..., các nội dung cần xử lý',
     rows: 2,
   },
@@ -244,7 +247,7 @@ const DAY_FIELDS: {
   },
   {
     key: 'foundation',
-    label: 'd) Móng cột',
+    label: 'd) Móng trụ',
     hint: 'Ghi các vị trí cần xử lý như lún, nứt, sói, lở, tình trạng bất thường, đất khu vực xung quanh, nội dung cần xử lý',
     rows: 2,
   },
@@ -346,6 +349,9 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
   entityLabel,
   defaults,
   suggestions,
+  initialEditingId = null,
+  initialShowNew = false,
+  onConsumedInitial,
   readImageFile,
   onChangeInspections,
   onOpenLightbox,
@@ -485,6 +491,20 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
     setImgCapturedAt(rec.date || today());
     setShowForm(true);
   };
+
+  useEffect(() => {
+    if (initialEditingId) {
+      const target = inspections.find((r) => r.id === initialEditingId);
+      if (target) {
+        handleOpenEdit(target);
+      }
+      onConsumedInitial?.();
+    } else if (initialShowNew) {
+      handleOpenNew();
+      onConsumedInitial?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialEditingId, initialShowNew]);
 
   const handleUploadDraftImages = async (files: FileList | null) => {
     if (!files || files.length === 0) return;

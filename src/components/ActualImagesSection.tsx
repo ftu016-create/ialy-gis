@@ -138,7 +138,7 @@ export const ActualImagesSection: React.FC<ActualImagesSectionProps> = ({
               type="text"
               value={imageCaption}
               onChange={(e) => setImageCaption(e.target.value)}
-              placeholder="VD: Móng cột, chuỗi sứ..."
+              placeholder="VD: Móng trụ, chuỗi sứ..."
               className="w-full px-2 py-1.5 rounded bg-[#0A1322] border border-slate-700 text-xs text-slate-100 placeholder:text-slate-600"
             />
           </div>

@@ -3,7 +3,6 @@ import {
   AlertCircle,
   Camera,
   Check,
-  ClipboardList,
   Cpu,
   Crosshair,
   Edit3,
@@ -28,8 +27,8 @@ import {
   TowerStatus,
 } from '../types/gis';
 import { ActualImagesSection } from './ActualImagesSection';
-import { InspectionBatchSection } from './InspectionBatchSection';
 import { RouteDetailView } from './RouteDetailView';
+import { readImageFileAsDataUrl } from '../utils/image';
 
 interface RightDetailPanelProps {
   selectedTower: Tower | null;
@@ -53,34 +52,6 @@ interface RightDetailPanelProps {
   onFlyToPoint: (lat: number, lon: number) => void;
   onStartPickCoord: (tower: Tower) => void;
   onOpenLightbox: (src: string, caption?: string, capturedAt?: string) => void;
-}
-
-async function readImageFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const raw = reader.result as string;
-      const img = new Image();
-      img.onload = () => {
-        const maxW = 1400;
-        const scale = img.width > maxW ? maxW / img.width : 1;
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(raw);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.84));
-      };
-      img.onerror = () => resolve(raw);
-      img.src = raw;
-    };
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
 }
 
 export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
@@ -379,14 +350,6 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
       icon: <Camera className="w-3.5 h-3.5" />,
     },
     {
-      id: 'inspections',
-      label:
-        towerDraft.inspections.length > 0
-          ? `Đợt kiểm tra (${towerDraft.inspections.length})`
-          : 'Đợt kiểm tra',
-      icon: <ClipboardList className="w-3.5 h-3.5" />,
-    },
-    {
       id: 'defects',
       label: towerDraft.defects.length > 0 ? `Tồn tại (${towerDraft.defects.length})` : 'Tồn tại',
       icon: <AlertCircle className="w-3.5 h-3.5" />,
@@ -422,7 +385,7 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
               onClick={() =>
                 onFlyToPoint(towerDraft.latitude as number, towerDraft.longitude as number)
               }
-              title="Di chuyển bản đồ đến cột"
+              title="Di chuyển bản đồ đến trụ"
               className="p-1.5 rounded-lg text-sky-400 hover:bg-slate-800 cursor-pointer"
             >
               <Navigation className="w-4 h-4" />
@@ -432,7 +395,7 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
             type="button"
             onClick={onClose}
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
-            aria-label="Đóng hồ sơ cột"
+            aria-label="Đóng hồ sơ trụ"
           >
             <X className="w-4 h-4" />
           </button>
@@ -484,7 +447,7 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-slate-400 mb-1">Mã cột</label>
+                <label className="block text-slate-400 mb-1">Mã trụ</label>
                 <input
                   type="text"
                   disabled={!isEditingBasic}
@@ -494,7 +457,7 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-slate-400 mb-1">Tên cột</label>
+                <label className="block text-slate-400 mb-1">Tên trụ</label>
                 <input
                   type="text"
                   disabled={!isEditingBasic}
@@ -612,12 +575,12 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
                   className="flex items-center gap-1.5 text-xs text-red-400 hover:text-red-300 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  Xóa hồ sơ cột này
+                  Xóa hồ sơ trụ này
                 </button>
               ) : (
                 <div className="p-3 rounded-lg bg-red-950/50 border border-red-700/60 space-y-2">
                   <div className="text-xs text-red-200">
-                    Xác nhận xóa vĩnh viễn hồ sơ cột <strong>{towerDraft.code}</strong>?
+                    Xác nhận xóa vĩnh viễn hồ sơ trụ <strong>{towerDraft.code}</strong>?
                   </div>
                   <div className="flex items-center gap-2">
                     <button
@@ -658,8 +621,8 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
 
             {(
               [
-                { key: 'towerType', label: 'Loại / Ký hiệu cột', placeholder: 'Chưa cập nhật (VD: 1NT-530B, N511-66C...)' },
-                { key: 'height', label: 'Chiều cao cột', placeholder: 'Chưa cập nhật (VD: 42.5 m)' },
+                { key: 'towerType', label: 'Loại / Ký hiệu trụ', placeholder: 'Chưa cập nhật (VD: 1NT-530B, N511-66C...)' },
+                { key: 'height', label: 'Chiều cao trụ', placeholder: 'Chưa cập nhật (VD: 42.5 m)' },
                 { key: 'material', label: 'Vật liệu', placeholder: 'Chưa cập nhật' },
                 { key: 'foundationType', label: 'Loại móng trụ', placeholder: 'Chưa cập nhật' },
                 { key: 'circuits', label: 'Số mạch / Pha', placeholder: 'Chưa cập nhật' },
@@ -874,41 +837,7 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
           />
         )}
 
-        {/* TAB 5: ĐỢT KIỂM TRA (GỘP ẢNH KIỂM TRA + KIỂM TRA + MÔ TẢ) */}
-        {activeTab === 'inspections' && (
-          <InspectionBatchSection
-            inspections={towerDraft.inspections}
-            entityLabel={`Cột ${towerDraft.code}`}
-            defaults={{
-              managementUnit: towerDraft.managementUnit,
-              feederLine: routes.find((r) => r.id === towerDraft.routeId)?.name ?? towerDraft.routeId,
-              fromPosition: towerDraft.code,
-              toPosition: towerDraft.code,
-            }}
-            suggestions={{
-              managementUnits: [
-                towerDraft.managementUnit,
-                ...routes.map((r) => r.managementUnit),
-              ],
-              positions: towers
-                .filter((t) => t.routeId === towerDraft.routeId)
-                .sort((a, b) => a.order - b.order)
-                .map((t) =>
-                  t.code === 'Xà Pooc tích'
-                    ? `Xà Pooc tích (${t.id.endsWith('-CT') ? 'CT' : 'OPY'})`
-                    : t.code,
-                ),
-              feederLines: routes.map((r) => r.name),
-            }}
-            readImageFile={readImageFileAsDataUrl}
-            onChangeInspections={(next, msg) =>
-              handleSaveTower({ ...towerDraft, inspections: next }, msg)
-            }
-            onOpenLightbox={onOpenLightbox}
-          />
-        )}
-
-        {/* TAB 7: LƯU Ý VÀ TỒN TẠI */}
+        {/* TAB 5: LƯU Ý VÀ TỒN TẠI */}
         {activeTab === 'defects' && (
           <div className="space-y-3 text-xs">
             <div className="flex items-center justify-between">
@@ -1111,7 +1040,7 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
                 </div>
               ) : (
                 <div className="text-amber-400 font-medium">
-                  Chưa cập nhật tọa độ — cột này chưa hiển thị marker trên bản đồ và không tự nội suy vị trí.
+                  Chưa cập nhật tọa độ — trụ này chưa hiển thị marker trên bản đồ và không tự nội suy vị trí.
                 </div>
               )}
             </div>
@@ -1174,7 +1103,7 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
                       longitude: lon,
                       status: nextStatus,
                     },
-                    'Đã cập nhật tọa độ cột.',
+                    'Đã cập nhật tọa độ trụ.',
                   );
                 }}
                 className="w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium cursor-pointer"
@@ -1205,7 +1134,7 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
                         longitude: null,
                         status: 'Chưa cập nhật tọa độ',
                       },
-                      'Đã gỡ tọa độ cột.',
+                      'Đã gỡ tọa độ trụ.',
                     );
                   }}
                   className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer"

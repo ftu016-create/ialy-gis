@@ -91,10 +91,43 @@ function migrateDatasetIfNeeded(ds: GisDataset): { dataset: GisDataset; changed:
     });
   }
 
+  let updatedRoutes = ds.routes;
+  if (ds.version < 6) {
+    const toTru = (text: string) =>
+      text
+        .replace(/Trụ cột/g, 'Trụ')
+        .replace(/trụ cột/g, 'trụ')
+        .replace(/CỘT/g, 'TRỤ')
+        .replace(/Cột/g, 'Trụ')
+        .replace(/cột/g, 'trụ');
+
+    updatedTowers = updatedTowers.map((t) => ({
+      ...t,
+      name: toTru(t.name),
+      technicalSpecs: {
+        ...t.technicalSpecs,
+        towerType: toTru(t.technicalSpecs.towerType),
+        foundationType: toTru(t.technicalSpecs.foundationType),
+        technicalNotes: toTru(t.technicalSpecs.technicalNotes),
+      },
+    }));
+
+    updatedRoutes = updatedRoutes.map((r) => ({
+      ...r,
+      description: toTru(r.description),
+      technicalSpecs: {
+        ...r.technicalSpecs,
+        towerSummary: toTru(r.technicalSpecs.towerSummary),
+        technicalNotes: toTru(r.technicalSpecs.technicalNotes),
+      },
+    }));
+  }
+
   return {
     dataset: {
       ...ds,
       version: DATASET_SCHEMA_VERSION,
+      routes: updatedRoutes,
       towers: updatedTowers,
     },
     changed: true,

@@ -95,9 +95,9 @@ export interface InspectionTeamMember {
 
 export interface DayInspectionItems {
   corridorTrees: string; // a) Cây trong HLBV, các thay đổi xung quanh đường dây
-  tower: string; // b) Cột
+  tower: string; // b) Trụ
   crossArm: string; // c) Kết cấu xà và giá đỡ
-  foundation: string; // d) Móng cột
+  foundation: string; // d) Móng trụ
   conductor: string; // e) Dây dẫn
   insulator: string; // f) Cách điện
   groundWire: string; // g) Dây chống sét, mỏ phóng chống sét, chống sét van
@@ -217,7 +217,6 @@ export type TowerDetailTab =
   | 'technical'
   | 'operational'
   | 'actual-images'
-  | 'inspections'
   | 'defects'
   | 'location';
 
@@ -226,6 +225,5 @@ export type RouteDetailTab =
   | 'technical'
   | 'operational'
   | 'actual-images'
-  | 'inspections'
   | 'defects'
   | 'spans';

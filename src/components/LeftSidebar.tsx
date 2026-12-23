@@ -60,7 +60,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             DANH MỤC QUẢN LÝ
           </h2>
           <p className="text-[11px] text-slate-400 mt-0.5 font-mono-tabular">
-            {facilities.length} công trình · {routes.length} tuyến · {positionedCount}/{towers.length} cột có tọa độ
+            {facilities.length} công trình · {routes.length} tuyến · {positionedCount}/{towers.length} trụ có tọa độ
           </p>
         </div>
       </div>

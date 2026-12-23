@@ -33,8 +33,8 @@ export function exportTowersToCsv(towers: Tower[], routes: PowerLineRoute[]): vo
   const routeMap = new Map(routes.map((r) => [r.id, r.name]));
 
   const headers = [
-    'Mã cột',
-    'Tên cột',
+    'Mã trụ',
+    'Tên trụ',
     'Tuyến đường dây',
     'Thứ tự',
     'Vĩ độ',
@@ -42,8 +42,8 @@ export function exportTowersToCsv(towers: Tower[], routes: PowerLineRoute[]): vo
     'Trạng thái hồ sơ',
     'Đơn vị quản lý',
     'Ngày cập nhật',
-    'Loại cột',
-    'Chiều cao cột',
+    'Loại trụ',
+    'Chiều cao trụ',
     'Vật liệu',
     'Loại móng',
     'Số mạch',
@@ -103,8 +103,8 @@ export function exportDatasetToExcelXml(dataset: GisDataset): void {
   const routeMap = new Map(dataset.routes.map((r) => [r.id, r.name]));
 
   const towerHeader = [
-    'Mã cột',
-    'Tên cột',
+    'Mã trụ',
+    'Tên trụ',
     'Tuyến đường dây',
     'Thứ tự',
     'Vĩ độ',
@@ -112,8 +112,8 @@ export function exportDatasetToExcelXml(dataset: GisDataset): void {
     'Trạng thái hồ sơ',
     'Đơn vị quản lý',
     'Ngày cập nhật',
-    'Loại cột',
-    'Chiều cao cột',
+    'Loại trụ',
+    'Chiều cao trụ',
     'Vật liệu',
     'Loại móng',
     'Số mạch',
@@ -171,7 +171,7 @@ export function exportDatasetToExcelXml(dataset: GisDataset): void {
     'Loại dây dẫn',
     'Dây chống sét',
     'OPGW',
-    'Cột',
+    'Trụ',
     'Móng trụ',
     'Tiếp địa',
     'Sứ cách điện',

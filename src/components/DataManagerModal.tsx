@@ -106,11 +106,11 @@ export const DataManagerModal: React.FC<DataManagerModalProps> = ({
   const handleCreateTower = () => {
     const code = newTowerCode.trim();
     if (!code) {
-      setTowerFormError('Vui lòng nhập mã cột.');
+      setTowerFormError('Vui lòng nhập mã trụ.');
       return;
     }
     if (dataset.towers.some((t) => t.code.toLowerCase() === code.toLowerCase())) {
-      setTowerFormError(`Mã cột "${code}" đã tồn tại.`);
+      setTowerFormError(`Mã trụ "${code}" đã tồn tại.`);
       return;
     }
 
@@ -141,7 +141,7 @@ export const DataManagerModal: React.FC<DataManagerModalProps> = ({
     const created: Tower = {
       id: `${code}-${Date.now()}`,
       code,
-      name: newTowerName.trim() || `Cột ${code}`,
+      name: newTowerName.trim() || `Trụ ${code}`,
       routeId: newTowerRouteId,
       order: orderNum,
       latitude: lat,
@@ -219,11 +219,11 @@ export const DataManagerModal: React.FC<DataManagerModalProps> = ({
         <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-semibold text-white">
-              Quản lý dữ liệu công trình, tuyến và cột điện
+              Quản lý dữ liệu công trình, tuyến và trụ điện
             </h2>
             <p className="text-xs text-slate-400 mt-0.5 font-mono-tabular">
               Tổng cộng: {dataset.facilities.length} công trình · {dataset.routes.length} tuyến ·{' '}
-              {dataset.towers.length} cột (
+              {dataset.towers.length} trụ (
               {dataset.towers.filter((t) => t.latitude !== null && t.longitude !== null).length} có tọa độ)
             </p>
           </div>
@@ -259,7 +259,7 @@ export const DataManagerModal: React.FC<DataManagerModalProps> = ({
         <div className="px-5 py-2.5 border-b border-slate-800 bg-[#080F1B] flex items-center gap-2">
           {(
             [
-              { id: 'towers', label: `Danh sách cột (${dataset.towers.length})` },
+              { id: 'towers', label: `Danh sách trụ (${dataset.towers.length})` },
               { id: 'routes', label: `Tuyến đường dây (${dataset.routes.length})` },
               { id: 'facilities', label: `Công trình (${dataset.facilities.length})` },
             ] as const
@@ -292,7 +292,7 @@ export const DataManagerModal: React.FC<DataManagerModalProps> = ({
                       type="text"
                       value={searchText}
                       onChange={(e) => setSearchText(e.target.value)}
-                      placeholder="Tìm mã cột, tên cột..."
+                      placeholder="Tìm mã trụ, tên trụ..."
                       className="w-full h-9 pl-8 pr-3 rounded-lg bg-[#0F1B2E] border border-slate-700 text-xs text-slate-100"
                     />
                   </div>
@@ -327,16 +327,16 @@ export const DataManagerModal: React.FC<DataManagerModalProps> = ({
                   className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  Thêm cột mới
+                  Thêm trụ mới
                 </button>
               </div>
 
               {showAddTower && (
                 <div className="p-4 rounded-xl bg-[#0F1B2E] border border-slate-700 space-y-3 text-xs">
-                  <div className="font-semibold text-white">Thêm cột điện mới</div>
+                  <div className="font-semibold text-white">Thêm trụ điện mới</div>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                     <div>
-                      <label className="block text-slate-400 mb-1">Mã cột *</label>
+                      <label className="block text-slate-400 mb-1">Mã trụ *</label>
                       <input
                         type="text"
                         value={newTowerCode}
@@ -346,12 +346,12 @@ export const DataManagerModal: React.FC<DataManagerModalProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-slate-400 mb-1">Tên cột</label>
+                      <label className="block text-slate-400 mb-1">Tên trụ</label>
                       <input
                         type="text"
                         value={newTowerName}
                         onChange={(e) => setNewTowerName(e.target.value)}
-                        placeholder="VD: Cột 1L7"
+                        placeholder="VD: Trụ 1L7"
                         className="w-full px-3 py-2 rounded-lg bg-[#0A1322] border border-slate-700 text-slate-100"
                       />
                     </div>
@@ -406,7 +406,7 @@ export const DataManagerModal: React.FC<DataManagerModalProps> = ({
                       onClick={handleCreateTower}
                       className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium cursor-pointer"
                     >
-                      Lưu cột mới
+                      Lưu trụ mới
                     </button>
                     <button
                       type="button"
@@ -424,7 +424,7 @@ export const DataManagerModal: React.FC<DataManagerModalProps> = ({
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="bg-[#0F1B2E] text-slate-300 border-b border-slate-800">
                     <tr>
-                      <th className="py-2.5 px-3 font-semibold">Mã cột</th>
+                      <th className="py-2.5 px-3 font-semibold">Mã trụ</th>
                       <th className="py-2.5 px-3 font-semibold">Tuyến</th>
                       <th className="py-2.5 px-3 font-semibold">Vĩ độ</th>
                       <th className="py-2.5 px-3 font-semibold">Kinh độ</th>
@@ -493,7 +493,7 @@ export const DataManagerModal: React.FC<DataManagerModalProps> = ({
                                   type="button"
                                   onClick={() => setConfirmDeleteId(tower.id)}
                                   className="p-1 text-red-400 hover:text-red-300 cursor-pointer"
-                                  title="Xóa cột"
+                                  title="Xóa trụ"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>

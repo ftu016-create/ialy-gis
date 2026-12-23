@@ -74,14 +74,14 @@ export const IALY_GENERAL_SPECS = [
   { label: 'Số pha', value: '03 pha, mỗi pha phân thành 04 dây' },
   { label: 'Loại dây dẫn', value: 'ACSR-330 (Tổng 76 tấn cho 02 ĐDK)' },
   { label: 'Dây chống sét', value: 'OPGW-08 / TK70 (4,4 tấn: 1L 2,87 tấn; 2L 1,6 tấn)' },
-  { label: 'Loại cột', value: 'Cột thép mạ kẽm, tổ hợp (32 trụ: 30 trụ 1 pha, 2 trụ 3 pha)' },
+  { label: 'Loại trụ', value: 'Trụ thép mạ kẽm, tổ hợp (32 trụ: 30 trụ 1 pha, 2 trụ 3 pha)' },
   { label: 'Sứ cách điện', value: 'F120/146, F300/195, F21/170 kèm phụ kiện' },
   { label: 'Chuỗi néo kép (F300/195)', value: '84 chuỗi (1L: 42; 2L: 42) · 44 bát/chuỗi' },
   { label: 'Chuỗi đỡ lèo (F70/127)', value: '60 chuỗi (1L: 30; 2L: 30) · 30 bát/chuỗi' },
   { label: 'Chuỗi néo chống sét (F120/146)', value: '42 chuỗi (1L: 28; 2L: 14) · 02 bát/chuỗi' },
   { label: 'Khung định vị dây dẫn', value: '147 khung' },
   { label: 'Móng trụ', value: 'Móng trụ bê tông cốt thép đổ tại chỗ' },
-  { label: 'Tiếp địa cột', value: 'Hình tia kiểu TĐ-3 và TĐ-1 mạ kẽm (bảng trụ: TĐ-3, 3TĐ-2)' },
+  { label: 'Tiếp địa trụ', value: 'Hình tia kiểu TĐ-3 và TĐ-1 mạ kẽm (bảng trụ: TĐ-3, 3TĐ-2)' },
   { label: 'Địa hình lắp đặt', value: 'Được lắp đặt trên các sườn núi cao' },
 ];
 
@@ -130,8 +130,8 @@ export const GROUND_WIRE_ACCESSORIES: AccessoryRow[] = [
 ];
 
 export const IMR_575_EQUIPMENT: EquipmentRow[] = [
-  { stt: 1, name: 'Cột VT1', spec: 'Ký hiệu PI 34C · Móng 2x MB10x10-6.6-4.34 · Tiếp địa RS 4', unit: 'Cột', quantity: '01' },
-  { stt: 1, name: 'Cột VT2, VT3, VT4, VT5', spec: 'Ký hiệu N511-66C (Chân lệch) · Móng 4T50-48M / 4T50-38 / 2T50-48/2T65-48 / 4T55-56 · Tiếp địa RS 12D', unit: 'Cột', quantity: '04' },
+  { stt: 1, name: 'Trụ VT1', spec: 'Ký hiệu PI 34C · Móng 2x MB10x10-6.6-4.34 · Tiếp địa RS 4', unit: 'Trụ', quantity: '01' },
+  { stt: 1, name: 'Trụ VT2, VT3, VT4, VT5', spec: 'Ký hiệu N511-66C (Chân lệch) · Móng 4T50-48M / 4T50-38 / 2T50-48/2T65-48 / 4T55-56 · Tiếp địa RS 12D', unit: 'Trụ', quantity: '04' },
   { stt: 2, name: 'Dây dẫn', spec: 'ACSR 330/43 (03 pha, mỗi pha 04 dây)', unit: 'm', quantity: '22 544' },
   { stt: 3, name: 'Sứ cách điện néo kép', spec: 'Chuỗi néo kép dây dẫn kiểu NP-30', unit: 'Chuỗi', quantity: '27' },
   { stt: 3, name: 'Sứ néo Pooctich', spec: 'Chuỗi sứ cách điện néo Pooctich kiểu NDP-30', unit: 'Chuỗi', quantity: '03' },

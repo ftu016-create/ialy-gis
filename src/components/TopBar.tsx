@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  ClipboardList,
   Database,
   HardDriveDownload,
   Maximize,
@@ -18,8 +19,10 @@ interface TopBarProps {
   towers: Tower[];
   isSidebarOpen: boolean;
   isFullscreen: boolean;
+  totalInspections: number;
   onToggleSidebar: () => void;
   onToggleFullscreen: () => void;
+  onOpenInspections: () => void;
   onOpenDataManager: () => void;
   onOpenBackupModal: () => void;
   onSelectFacility: (facility: Facility) => void;
@@ -38,8 +41,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   towers,
   isSidebarOpen,
   isFullscreen,
+  totalInspections,
   onToggleSidebar,
   onToggleFullscreen,
+  onOpenInspections,
   onOpenDataManager,
   onOpenBackupModal,
   onSelectFacility,
@@ -65,7 +70,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         const towerLabel =
           t.code === 'Xà Pooc tích'
             ? `Xà Pooc tích (${t.id.endsWith('-CT') ? 'CT' : 'OPY'})`
-            : `Cột ${t.code}`;
+            : `Trụ ${t.code}`;
         results.push({
           kind: 'tower',
           item: t,
@@ -151,7 +156,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             onFocus={() => setFocused(true)}
             onBlur={() => setTimeout(() => setFocused(false), 180)}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Tìm mã cột (1L1, 2L1, VT1, Xà Pooc tích), tuyến..."
+            placeholder="Tìm mã trụ (1L1, 2L1, VT1, Xà Pooc tích), tuyến..."
             className="w-full h-9 pl-9 pr-8 rounded-lg bg-[#0F1B2E] border border-slate-700/80 focus:border-sky-500 focus:outline-none text-xs text-slate-100 placeholder:text-slate-500"
           />
           {query && (
@@ -200,6 +205,18 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       {/* Right: Functional Action Buttons */}
       <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onOpenInspections}
+          title="Quản lý đợt kiểm tra, tải ảnh và xuất file Word"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-500/40 text-amber-200 hover:text-white text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <ClipboardList className="w-3.5 h-3.5 text-amber-400" />
+          <span className="hidden md:inline">
+            {totalInspections > 0 ? `Đợt kiểm tra (${totalInspections})` : 'Đợt kiểm tra'}
+          </span>
+        </button>
+
         <button
           type="button"
           onClick={onOpenDataManager}

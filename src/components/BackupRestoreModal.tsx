@@ -100,7 +100,7 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({
               <div className="font-semibold text-white">1. Tải bản sao lưu toàn bộ (.json)</div>
               <div className="text-slate-400 mt-0.5">
                 Bao gồm {dataset.facilities.length} công trình, {dataset.routes.length} tuyến,{' '}
-                {dataset.towers.length} hồ sơ cột, hình ảnh và biên bản kiểm tra.
+                {dataset.towers.length} hồ sơ trụ, hình ảnh và biên bản kiểm tra.
               </div>
             </div>
             <button
@@ -147,7 +147,7 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({
                 </div>
                 <div className="font-mono-tabular text-slate-300">
                   {pendingBackup.facilities.length} công trình · {pendingBackup.routes.length} tuyến ·{' '}
-                  {pendingBackup.towers.length} cột
+                  {pendingBackup.towers.length} trụ
                 </div>
                 <button
                   type="button"
@@ -166,7 +166,7 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({
 
           {/* Reset initial */}
           <div className="pt-2 border-t border-slate-800 flex items-center justify-between">
-            <span className="text-slate-400">Khôi phục về dữ liệu gốc ban đầu (21 cột, 3 tuyến, 3 công trình)</span>
+            <span className="text-slate-400">Khôi phục về dữ liệu gốc ban đầu (21 trụ, 3 tuyến, 3 công trình)</span>
             {!confirmReset ? (
               <button
                 type="button"
