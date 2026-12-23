@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   ClipboardList,
+  Cloud,
   Database,
   HardDriveDownload,
   Maximize,
@@ -20,10 +21,12 @@ interface TopBarProps {
   isSidebarOpen: boolean;
   isFullscreen: boolean;
   totalInspections: number;
+  cloudStatus: 'disconnected' | 'connecting' | 'synced' | 'syncing' | 'empty' | 'error';
   onToggleSidebar: () => void;
   onToggleFullscreen: () => void;
   onOpenInspections: () => void;
   onOpenDataManager: () => void;
+  onOpenCloudSync: () => void;
   onOpenBackupModal: () => void;
   onSelectFacility: (facility: Facility) => void;
   onSelectRoute: (route: PowerLineRoute) => void;
@@ -42,10 +45,12 @@ export const TopBar: React.FC<TopBarProps> = ({
   isSidebarOpen,
   isFullscreen,
   totalInspections,
+  cloudStatus,
   onToggleSidebar,
   onToggleFullscreen,
   onOpenInspections,
   onOpenDataManager,
+  onOpenCloudSync,
   onOpenBackupModal,
   onSelectFacility,
   onSelectRoute,
@@ -224,6 +229,54 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <Database className="w-3.5 h-3.5 text-sky-400" />
           <span className="hidden md:inline">Quản lý dữ liệu</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenCloudSync}
+          title="Đồng bộ đám mây trực tiếp nhiều máy & sao lưu Google Drive"
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+            cloudStatus === 'synced'
+              ? 'border-emerald-500/50 text-emerald-200'
+              : cloudStatus === 'syncing' || cloudStatus === 'connecting'
+                ? 'border-sky-500/50 text-sky-200'
+                : cloudStatus === 'error'
+                  ? 'border-red-500/50 text-red-200'
+                  : 'border-slate-700/80 text-slate-200'
+          }`}
+        >
+          <Cloud
+            className={`w-3.5 h-3.5 ${
+              cloudStatus === 'synced'
+                ? 'text-emerald-400'
+                : cloudStatus === 'syncing' || cloudStatus === 'connecting'
+                  ? 'text-sky-400'
+                  : cloudStatus === 'error'
+                    ? 'text-red-400'
+                    : 'text-slate-400'
+            }`}
+          />
+          <span className="hidden md:inline">
+            {cloudStatus === 'synced'
+              ? 'Đã đồng bộ'
+              : cloudStatus === 'syncing'
+                ? 'Đang đồng bộ'
+                : 'Đồng bộ đám mây'}
+          </span>
+          <span
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              cloudStatus === 'synced'
+                ? 'bg-emerald-400'
+                : cloudStatus === 'syncing' || cloudStatus === 'connecting'
+                  ? 'bg-sky-400 animate-pulse'
+                  : cloudStatus === 'empty'
+                    ? 'bg-amber-400'
+                    : cloudStatus === 'error'
+                      ? 'bg-red-400'
+                      : 'bg-slate-500'
+            }`}
+            aria-hidden="true"
+          />
         </button>
 
         <button

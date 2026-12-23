@@ -10,11 +10,34 @@ import {
   TowerDetailTab,
   TowerStatus,
 } from './types/gis';
+import { User } from 'firebase/auth';
 import {
   loadDataset,
+  migrateDatasetIfNeeded,
   resetDatasetToInitial,
   saveDataset,
 } from './utils/storage';
+import {
+  clearCachedToken,
+  googleSignIn,
+  initAuth,
+  logout,
+} from './utils/googleAuth';
+import {
+  CloudExistingIds,
+  CloudSyncSnapshot,
+  pushFullDatasetToCloud,
+  subscribeToSharedWorkspace,
+  syncDatasetDeltaToCloud,
+} from './utils/firestoreSync';
+import {
+  deleteDriveFile,
+  downloadDatasetFromDrive,
+  DriveApiError,
+  DriveFolderStatus,
+  getDriveSyncStatus,
+  uploadDatasetToDrive,
+} from './utils/googleDriveSync';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { TopBar } from './components/TopBar';
 import { LeftSidebar } from './components/LeftSidebar';
@@ -24,6 +47,7 @@ import { TowerContextMenu } from './components/TowerContextMenu';
 import { RouteContextMenu } from './components/RouteContextMenu';
 import { DataManagerModal } from './components/DataManagerModal';
 import { InspectionManagerModal } from './components/InspectionManagerModal';
+import { CloudSyncModal } from './components/CloudSyncModal';
 import { BackupRestoreModal } from './components/BackupRestoreModal';
 import { ImageLightbox } from './components/ImageLightbox';
 
@@ -48,6 +72,47 @@ function AppContent() {
     initialTarget: { kind: 'route' | 'tower'; id: string } | null;
   }>({ open: false, initialTarget: null });
   const [backupModalOpen, setBackupModalOpen] = useState(false);
+  const [cloudModalOpen, setCloudModalOpen] = useState(false);
+
+  // Auth & Real-time Cloud Sync state
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [driveToken, setDriveToken] = useState<string | null>(null);
+  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [isSigningIn, setIsSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const [cloudStatus, setCloudStatus] = useState<
+    'disconnected' | 'connecting' | 'synced' | 'syncing' | 'empty' | 'error'
+  >('disconnected');
+  const [cloudSnapshot, setCloudSnapshot] = useState<CloudSyncSnapshot | null>(null);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [cloudProgressLabel, setCloudProgressLabel] = useState<string | null>(null);
+  const [isPushingCloud, setIsPushingCloud] = useState(false);
+
+  const cloudExistingIdsRef = useRef<CloudExistingIds>({
+    workspaceExists: false,
+    facilities: new Set(),
+    routes: new Set(),
+    towers: new Set(),
+    inspections: new Set(),
+    photos: new Set(),
+  });
+  const datasetRef = useRef<GisDataset>(dataset);
+  const pendingWritesRef = useRef(0);
+  const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const isPushingCloudRef = useRef(false);
+  const hasLoadedFirstSnapshotRef = useRef(false);
+  const cloudInitializedRef = useRef(false);
+  const lastRemoteSummaryRef = useRef<string | null>(null);
+
+  // Optional Google Drive Backup state
+  const [driveStatus, setDriveStatus] = useState<DriveFolderStatus | null>(null);
+  const [driveBusy, setDriveBusy] = useState<
+    'idle' | 'loading' | 'uploading' | 'downloading' | 'deleting'
+  >('idle');
+  const [driveError, setDriveError] = useState<string | null>(null);
+  const [hasUnsyncedDriveChanges, setHasUnsyncedDriveChanges] = useState(false);
+  const [lastDriveSyncedAt, setLastDriveSyncedAt] = useState<string | null>(null);
 
   // Map layer & route visibility
   const [visibleFacilities, setVisibleFacilities] = useState(true);
@@ -128,14 +193,338 @@ function AppContent() {
     };
   }, []);
 
-  // Persist dataset changes to IndexedDB
-  const persistDataset = useCallback((updater: (prev: GisDataset) => GisDataset) => {
-    setDataset((prev) => {
-      const next = updater(prev);
-      void saveDataset(next);
-      return next;
+  // Keep latest dataset ref synced for async delta writes
+  useEffect(() => {
+    datasetRef.current = dataset;
+  }, [dataset]);
+
+  // Listen to Firebase Auth state (persists user across reloads; Drive token remains memory-only)
+  useEffect(() => {
+    const unsubscribe = initAuth((user, token) => {
+      setCloudUser(user);
+      setDriveToken(token);
+      setIsCheckingAuth(false);
+      if (!user) {
+        setCloudStatus('disconnected');
+        setCloudSnapshot(null);
+        setCloudError(null);
+        setDriveStatus(null);
+        setDriveError(null);
+        hasLoadedFirstSnapshotRef.current = false;
+        cloudInitializedRef.current = false;
+      }
     });
+    return () => unsubscribe();
   }, []);
+
+  // Subscribe to shared Firestore workspace in real time when signed in with a verified Google account
+  const cloudUserId = cloudUser?.uid ?? null;
+  const cloudEmailVerified = cloudUser?.emailVerified ?? false;
+
+  useEffect(() => {
+    if (!cloudUserId || !cloudEmailVerified) return;
+
+    setCloudStatus('connecting');
+    setCloudError(null);
+    hasLoadedFirstSnapshotRef.current = false;
+
+    const unsubscribe = subscribeToSharedWorkspace(
+      (snapshot) => {
+        cloudExistingIdsRef.current = snapshot.existingIds;
+        cloudInitializedRef.current = snapshot.hasAnyData;
+        setCloudSnapshot(snapshot);
+        setCloudError(null);
+
+        if (!snapshot.hasAnyData) {
+          setCloudStatus('empty');
+          hasLoadedFirstSnapshotRef.current = true;
+          return;
+        }
+
+        if (snapshot.dataset && !isPushingCloudRef.current && pendingWritesRef.current === 0) {
+          const incoming = snapshot.dataset;
+          const prevRouteIds = new Set(datasetRef.current.routes.map((r) => r.id));
+          setDataset(incoming);
+          datasetRef.current = incoming;
+          void saveDataset(incoming);
+          setVisibleRouteIds((prev) => {
+            const next = new Set(prev);
+            let added = false;
+            incoming.routes.forEach((r) => {
+              if (!prevRouteIds.has(r.id) || prev.size === 0) {
+                next.add(r.id);
+                added = true;
+              }
+            });
+            return added ? next : prev;
+          });
+
+          const editorUid = snapshot.meta?.lastEditedByUid;
+          const summaryKey = `${editorUid}-${snapshot.meta?.serverUpdatedAt?.seconds ?? ''}-${snapshot.meta?.lastActionSummary ?? ''}`;
+          if (
+            hasLoadedFirstSnapshotRef.current &&
+            editorUid &&
+            editorUid !== cloudUserId &&
+            summaryKey !== lastRemoteSummaryRef.current
+          ) {
+            lastRemoteSummaryRef.current = summaryKey;
+            const editor = snapshot.meta?.lastEditedByName || 'Thành viên khác';
+            showToast(`${editor} vừa cập nhật dữ liệu (${snapshot.meta?.lastActionSummary || 'đã đồng bộ'}).`);
+          } else if (!hasLoadedFirstSnapshotRef.current) {
+            lastRemoteSummaryRef.current = summaryKey;
+          }
+        }
+
+        hasLoadedFirstSnapshotRef.current = true;
+        setCloudStatus(pendingWritesRef.current > 0 ? 'syncing' : 'synced');
+      },
+      (errMsg) => {
+        setCloudError(errMsg);
+        setCloudStatus('error');
+      },
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, [cloudUserId, cloudEmailVerified, showToast]);
+
+  // Persist dataset changes to IndexedDB AND enqueue real-time Firestore delta sync
+  const persistDataset = useCallback(
+    (updater: (prev: GisDataset) => GisDataset) => {
+      const prev = datasetRef.current;
+      const next = updater(prev);
+      datasetRef.current = next;
+      setDataset(next);
+      void saveDataset(next);
+      if (driveStatus?.file) {
+        setHasUnsyncedDriveChanges(true);
+      }
+
+      if (cloudUser && cloudUser.emailVerified && cloudInitializedRef.current && !isPushingCloudRef.current) {
+        pendingWritesRef.current += 1;
+        setCloudStatus('syncing');
+        const userForWrite = cloudUser;
+        writeQueueRef.current = writeQueueRef.current
+          .then(async () => {
+            await syncDatasetDeltaToCloud(
+              prev,
+              next,
+              userForWrite,
+              cloudExistingIdsRef.current,
+            );
+            setCloudError(null);
+          })
+          .catch((error) => {
+            const msg = error instanceof Error ? error.message : String(error);
+            if (msg.toLowerCase().includes('quota exceeded')) {
+              setCloudError(
+                'Đã đạt giới hạn ghi miễn phí trong ngày của cơ sở dữ liệu. Giới hạn sẽ đặt lại vào ngày mai.',
+              );
+            } else {
+              setCloudError('Đồng bộ thay đổi lên đám mây chưa thành công. Vui lòng thử lại.');
+            }
+            setCloudStatus('error');
+          })
+          .finally(() => {
+            pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
+            if (pendingWritesRef.current === 0) {
+              setCloudStatus((curr) => (curr === 'error' ? 'error' : 'synced'));
+            }
+          });
+      }
+    },
+    [cloudUser, driveStatus],
+  );
+
+  // Google Sign-In & Drive helper handlers
+  const handleDriveRefreshWithToken = useCallback(async (token: string) => {
+    setDriveBusy('loading');
+    setDriveError(null);
+    try {
+      const status = await getDriveSyncStatus(token);
+      setDriveStatus(status);
+    } catch (error) {
+      if (error instanceof DriveApiError && error.status === 401) {
+        clearCachedToken();
+        setDriveToken(null);
+        setDriveError('Phiên Google Drive đã hết hạn. Vui lòng cấp lại quyền.');
+      } else {
+        setDriveError(
+          error instanceof Error ? error.message : 'Không thể kiểm tra trạng thái Google Drive.',
+        );
+      }
+    } finally {
+      setDriveBusy('idle');
+    }
+  }, []);
+
+  const handleCloudSignIn = useCallback(async () => {
+    setIsSigningIn(true);
+    setAuthError(null);
+    setDriveError(null);
+    try {
+      const { user, accessToken } = await googleSignIn();
+      setCloudUser(user);
+      setDriveToken(accessToken);
+      showToast(`Đã đăng nhập Google: ${user.displayName || user.email}`);
+      if (accessToken) {
+        void handleDriveRefreshWithToken(accessToken);
+      }
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if (code !== 'auth/popup-closed-by-user') {
+        setAuthError(
+          error instanceof Error
+            ? error.message
+            : 'Đăng nhập Google không thành công. Vui lòng thử lại.',
+        );
+      }
+    } finally {
+      setIsSigningIn(false);
+    }
+  }, [handleDriveRefreshWithToken, showToast]);
+
+  const handleCloudSignOut = useCallback(async () => {
+    await logout();
+    setCloudUser(null);
+    setDriveToken(null);
+    setDriveStatus(null);
+    setCloudSnapshot(null);
+    setCloudStatus('disconnected');
+    cloudInitializedRef.current = false;
+    showToast('Đã đăng xuất tài khoản Google. Ứng dụng chuyển về chế độ cục bộ.');
+  }, [showToast]);
+
+  const handlePushLocalToCloud = useCallback(async () => {
+    if (!cloudUser) return;
+    isPushingCloudRef.current = true;
+    setIsPushingCloud(true);
+    setCloudStatus('syncing');
+    setCloudError(null);
+    try {
+      await pushFullDatasetToCloud(
+        datasetRef.current,
+        cloudUser,
+        cloudExistingIdsRef.current,
+        (label) => setCloudProgressLabel(label),
+      );
+      cloudInitializedRef.current = true;
+      setCloudProgressLabel(null);
+      setCloudStatus('synced');
+      showToast('Đã đẩy toàn bộ dữ liệu lên đám mây dùng chung.');
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      setCloudError(
+        msg.toLowerCase().includes('quota exceeded')
+          ? 'Đã đạt giới hạn sử dụng miễn phí trong ngày của cơ sở dữ liệu.'
+          : 'Không thể đẩy dữ liệu lên đám mây. Vui lòng thử lại.',
+      );
+      setCloudProgressLabel(null);
+      setCloudStatus('error');
+    } finally {
+      isPushingCloudRef.current = false;
+      setIsPushingCloud(false);
+    }
+  }, [cloudUser, showToast]);
+
+  const handleDriveRefresh = useCallback(async () => {
+    if (!driveToken) return;
+    await handleDriveRefreshWithToken(driveToken);
+  }, [driveToken, handleDriveRefreshWithToken]);
+
+  const handleDriveUpload = useCallback(async () => {
+    if (!driveToken) return;
+    setDriveBusy('uploading');
+    setDriveError(null);
+    try {
+      const result = await uploadDatasetToDrive(driveToken, datasetRef.current, {
+        existingFileId: driveStatus?.file?.id ?? null,
+        folderId: driveStatus?.folderId ?? null,
+      });
+      setDriveStatus({
+        folderId: result.folderId,
+        folderUrl: result.folderUrl,
+        file: result.file,
+      });
+      setHasUnsyncedDriveChanges(false);
+      setLastDriveSyncedAt(new Date().toISOString());
+      showToast('Đã lưu bản sao lưu dữ liệu lên Google Drive.');
+    } catch (error) {
+      if (error instanceof DriveApiError && error.status === 401) {
+        clearCachedToken();
+        setDriveToken(null);
+        setDriveError('Phiên Google Drive đã hết hạn. Vui lòng đăng nhập lại.');
+      } else {
+        setDriveError(
+          error instanceof Error ? error.message : 'Tải lên Google Drive thất bại.',
+        );
+      }
+    } finally {
+      setDriveBusy('idle');
+    }
+  }, [driveToken, driveStatus, showToast]);
+
+  const handleDriveDownload = useCallback(async () => {
+    if (!driveToken || !driveStatus?.file?.id) return;
+    setDriveBusy('downloading');
+    setDriveError(null);
+    try {
+      const downloaded = await downloadDatasetFromDrive(driveToken, driveStatus.file.id);
+      const migrated = migrateDatasetIfNeeded(downloaded).dataset;
+      await saveDataset(migrated);
+      datasetRef.current = migrated;
+      setDataset(migrated);
+      setVisibleRouteIds(new Set(migrated.routes.map((r) => r.id)));
+      setSelectedTowerId(null);
+      setSelectedFacilityId(null);
+      setIsRightPanelOpen(false);
+      setFlyToRequest({ type: 'all', nonce: Date.now() });
+      setHasUnsyncedDriveChanges(false);
+      setLastDriveSyncedAt(new Date().toISOString());
+      showToast(
+        cloudInitializedRef.current
+          ? 'Đã tải dữ liệu từ Google Drive về máy này. Nếu muốn cập nhật lên đám mây chung, hãy nhấn Đẩy dữ liệu.'
+          : 'Đã tải dữ liệu từ Google Drive thành công.',
+      );
+    } catch (error) {
+      if (error instanceof DriveApiError && error.status === 401) {
+        clearCachedToken();
+        setDriveToken(null);
+        setDriveError('Phiên Google Drive đã hết hạn. Vui lòng đăng nhập lại.');
+      } else {
+        setDriveError(
+          error instanceof Error ? error.message : 'Tải dữ liệu từ Google Drive thất bại.',
+        );
+      }
+    } finally {
+      setDriveBusy('idle');
+    }
+  }, [driveToken, driveStatus, showToast]);
+
+  const handleDriveDelete = useCallback(async () => {
+    if (!driveToken || !driveStatus?.file?.id) return;
+    setDriveBusy('deleting');
+    setDriveError(null);
+    try {
+      await deleteDriveFile(driveToken, driveStatus.file.id);
+      setDriveStatus((prev) => (prev ? { ...prev, file: null } : null));
+      setHasUnsyncedDriveChanges(false);
+      showToast('Đã xóa file sao lưu trên Google Drive.');
+    } catch (error) {
+      if (error instanceof DriveApiError && error.status === 401) {
+        clearCachedToken();
+        setDriveToken(null);
+        setDriveError('Phiên Google Drive đã hết hạn. Vui lòng đăng nhập lại.');
+      } else {
+        setDriveError(
+          error instanceof Error ? error.message : 'Xóa file trên Google Drive thất bại.',
+        );
+      }
+    } finally {
+      setDriveBusy('idle');
+    }
+  }, [driveToken, driveStatus, showToast]);
 
   // Sync fullscreen listener
   useEffect(() => {
@@ -424,6 +813,7 @@ function AppContent() {
         isSidebarOpen={isSidebarOpen}
         isFullscreen={isFullscreen}
         totalInspections={totalInspections}
+        cloudStatus={cloudStatus}
         onToggleSidebar={() => setIsSidebarOpen((v) => !v)}
         onToggleFullscreen={handleToggleFullscreen}
         onOpenInspections={() =>
@@ -437,6 +827,12 @@ function AppContent() {
             showAddRoute: false,
           })
         }
+        onOpenCloudSync={() => {
+          setCloudModalOpen(true);
+          if (driveToken && !driveStatus) {
+            void handleDriveRefreshWithToken(driveToken);
+          }
+        }}
         onOpenBackupModal={() => setBackupModalOpen(true)}
         onSelectFacility={handleSelectFacility}
         onSelectRoute={handleSelectRoute}
@@ -734,6 +1130,36 @@ function AppContent() {
         />
       )}
 
+      {/* Real-time Cloud Sync & Google Drive Backup Modal */}
+      {cloudModalOpen && (
+        <CloudSyncModal
+          dataset={dataset}
+          user={cloudUser}
+          driveToken={driveToken}
+          isCheckingAuth={isCheckingAuth}
+          isSigningIn={isSigningIn}
+          authError={authError}
+          cloudStatus={cloudStatus}
+          cloudSnapshot={cloudSnapshot}
+          cloudError={cloudError}
+          cloudProgressLabel={cloudProgressLabel}
+          isPushingCloud={isPushingCloud}
+          onPushLocalToCloud={handlePushLocalToCloud}
+          driveStatus={driveStatus}
+          driveBusy={driveBusy}
+          driveError={driveError}
+          hasUnsyncedDriveChanges={hasUnsyncedDriveChanges}
+          lastDriveSyncedAt={lastDriveSyncedAt}
+          onSignIn={handleCloudSignIn}
+          onSignOut={handleCloudSignOut}
+          onDriveRefresh={handleDriveRefresh}
+          onDriveUpload={handleDriveUpload}
+          onDriveDownload={handleDriveDownload}
+          onDriveDelete={handleDriveDelete}
+          onClose={() => setCloudModalOpen(false)}
+        />
+      )}
+
       {/* Backup & Restore Modal */}
       {backupModalOpen && (
         <BackupRestoreModal
@@ -741,6 +1167,7 @@ function AppContent() {
           onClose={() => setBackupModalOpen(false)}
           onRestoreDataset={(next) => {
             void saveDataset(next);
+            datasetRef.current = next;
             setDataset(next);
             setVisibleRouteIds(new Set(next.routes.map((r) => r.id)));
             setSelectedTowerId(null);
@@ -751,6 +1178,7 @@ function AppContent() {
           }}
           onResetInitial={() => {
             void resetDatasetToInitial().then((fresh) => {
+              datasetRef.current = fresh;
               setDataset(fresh);
               setVisibleRouteIds(new Set(fresh.routes.map((r) => r.id)));
               setSelectedTowerId(null);

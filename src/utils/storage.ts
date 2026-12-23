@@ -36,7 +36,7 @@ function isCompatibleSchema(ds: GisDataset | undefined): ds is GisDataset {
   );
 }
 
-function migrateDatasetIfNeeded(ds: GisDataset): { dataset: GisDataset; changed: boolean } {
+export function migrateDatasetIfNeeded(ds: GisDataset): { dataset: GisDataset; changed: boolean } {
   if (ds.version >= DATASET_SCHEMA_VERSION) {
     return { dataset: ds, changed: false };
   }

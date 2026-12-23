@@ -1,0 +1,389 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Hardened Primitives ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'f.tu016@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSharedWorkspace(val) {
+      return val is string && val == 'ialy_500kv_shared';
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, key) {
+      return !(key in data) || (data[key] is number);
+    }
+
+    function isValidTowerStatus(status) {
+      return status is string && status in [
+        'Đang cập nhật hồ sơ',
+        'Đã hoàn thiện hồ sơ',
+        'Chưa cập nhật tọa độ',
+        'Cần kiểm tra'
+      ];
+    }
+
+    function isValidDefectsList(listVal) {
+      return listVal is list
+        && listVal.size() <= 50
+        && (listVal.size() == 0 || listVal[0] is map);
+    }
+
+    function isValidWorkspaceMeta(data) {
+      return data.keys().hasAll(['workspaceId', 'initialized', 'version', 'lastEditedByUid', 'createdAt', 'serverUpdatedAt'])
+        && data.keys().hasOnly([
+          'workspaceId',
+          'initialized',
+          'version',
+          'lastEditedByUid',
+          'lastEditedByName',
+          'lastActionSummary',
+          'createdAt',
+          'serverUpdatedAt'
+        ])
+        && isSharedWorkspace(data.workspaceId)
+        && data.initialized is bool
+        && data.version is number && data.version >= 1 && data.version <= 100
+        && data.lastEditedByUid is string && data.lastEditedByUid == request.auth.uid
+        && isOptionalString(data, 'lastEditedByName', 120)
+        && isOptionalString(data, 'lastActionSummary', 240)
+        && data.createdAt is timestamp
+        && data.serverUpdatedAt is timestamp
+        && data.serverUpdatedAt == request.time;
+    }
+
+    function isValidFacility(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'code', 'name', 'latitude', 'longitude',
+          'colorKey', 'colorHex', 'description', 'managementUnit',
+          'updatedAt', 'updatedByUid', 'createdAt', 'serverUpdatedAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'id', 'code', 'name', 'latitude', 'longitude',
+          'colorKey', 'colorHex', 'description', 'managementUnit',
+          'updatedAt', 'updatedByUid', 'updatedByName', 'createdAt', 'serverUpdatedAt'
+        ])
+        && isSharedWorkspace(data.workspaceId)
+        && isValidId(data.id)
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 64
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.latitude is number && data.latitude >= -90 && data.latitude <= 90
+        && data.longitude is number && data.longitude >= -180 && data.longitude <= 180
+        && data.colorKey is string && data.colorKey in ['blue', 'green', 'orange']
+        && data.colorHex is string && data.colorHex.size() >= 4 && data.colorHex.size() <= 16
+        && data.description is string && data.description.size() <= 2000
+        && data.managementUnit is string && data.managementUnit.size() <= 200
+        && data.updatedAt is string && data.updatedAt.size() <= 64
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && isOptionalString(data, 'updatedByName', 120)
+        && data.createdAt is timestamp
+        && data.serverUpdatedAt is timestamp
+        && data.serverUpdatedAt == request.time;
+    }
+
+    function isValidRoute(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'code', 'name', 'colorHex', 'description',
+          'managementUnit', 'updatedAt', 'status', 'technicalSpecs',
+          'operationalSpecs', 'defects', 'updatedByUid', 'createdAt', 'serverUpdatedAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'id', 'code', 'name', 'colorHex', 'description',
+          'officialLengthKm', 'startPoint', 'endPoint',
+          'managementUnit', 'updatedAt', 'status', 'technicalSpecs',
+          'operationalSpecs', 'defects', 'updatedByUid', 'updatedByName',
+          'createdAt', 'serverUpdatedAt'
+        ])
+        && isSharedWorkspace(data.workspaceId)
+        && isValidId(data.id)
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 64
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.colorHex is string && data.colorHex.size() >= 4 && data.colorHex.size() <= 16
+        && data.description is string && data.description.size() <= 3000
+        && isOptionalNumber(data, 'officialLengthKm')
+        && isOptionalString(data, 'startPoint', 200)
+        && isOptionalString(data, 'endPoint', 200)
+        && data.managementUnit is string && data.managementUnit.size() <= 200
+        && data.updatedAt is string && data.updatedAt.size() <= 64
+        && isValidTowerStatus(data.status)
+        && data.technicalSpecs is map && data.technicalSpecs.keys().size() <= 25
+        && data.operationalSpecs is map && data.operationalSpecs.keys().size() <= 15
+        && isValidDefectsList(data.defects)
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && isOptionalString(data, 'updatedByName', 120)
+        && data.createdAt is timestamp
+        && data.serverUpdatedAt is timestamp
+        && data.serverUpdatedAt == request.time;
+    }
+
+    function isValidTower(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'code', 'name', 'routeId', 'order',
+          'latitude', 'longitude', 'managementUnit', 'updatedAt', 'status',
+          'technicalSpecs', 'operationalSpecs', 'defects',
+          'updatedByUid', 'createdAt', 'serverUpdatedAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'id', 'code', 'name', 'routeId', 'order',
+          'latitude', 'longitude', 'managementUnit', 'updatedAt', 'status',
+          'technicalSpecs', 'operationalSpecs', 'defects',
+          'updatedByUid', 'updatedByName', 'createdAt', 'serverUpdatedAt'
+        ])
+        && isSharedWorkspace(data.workspaceId)
+        && isValidId(data.id)
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 80
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && isValidId(data.routeId)
+        && data.order is number && data.order >= -100 && data.order <= 10000
+        && (data.latitude == null || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90))
+        && (data.longitude == null || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180))
+        && data.managementUnit is string && data.managementUnit.size() <= 200
+        && data.updatedAt is string && data.updatedAt.size() <= 64
+        && isValidTowerStatus(data.status)
+        && data.technicalSpecs is map && data.technicalSpecs.keys().size() <= 20
+        && data.operationalSpecs is map && data.operationalSpecs.keys().size() <= 15
+        && isValidDefectsList(data.defects)
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && isOptionalString(data, 'updatedByName', 120)
+        && data.createdAt is timestamp
+        && data.serverUpdatedAt is timestamp
+        && data.serverUpdatedAt == request.time;
+    }
+
+    function isValidInspection(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'targetKind', 'targetId', 'date',
+          'inspector', 'content', 'findings', 'recommendation',
+          'updatedByUid', 'createdAt', 'serverUpdatedAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'id', 'targetKind', 'targetId', 'title', 'date',
+          'inspector', 'content', 'description', 'findings', 'recommendation',
+          'report', 'updatedByUid', 'updatedByName', 'createdAt', 'serverUpdatedAt'
+        ])
+        && isSharedWorkspace(data.workspaceId)
+        && isValidId(data.id)
+        && data.targetKind is string && data.targetKind in ['route', 'tower']
+        && isValidId(data.targetId)
+        && isOptionalString(data, 'title', 240)
+        && data.date is string && data.date.size() <= 64
+        && data.inspector is string && data.inspector.size() <= 300
+        && data.content is string && data.content.size() <= 4000
+        && isOptionalString(data, 'description', 4000)
+        && data.findings is string && data.findings.size() <= 4000
+        && data.recommendation is string && data.recommendation.size() <= 4000
+        && (!('report' in data) || (data.report is map && data.report.keys().size() <= 25))
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && isOptionalString(data, 'updatedByName', 120)
+        && data.createdAt is timestamp
+        && data.serverUpdatedAt is timestamp
+        && data.serverUpdatedAt == request.time;
+    }
+
+    function isValidPhoto(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'ownerKind', 'ownerId', 'category',
+          'dataUrl', 'caption', 'capturedAt', 'fileName',
+          'updatedByUid', 'createdAt', 'serverUpdatedAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'id', 'ownerKind', 'ownerId', 'category',
+          'dataUrl', 'caption', 'capturedAt', 'fileName',
+          'updatedByUid', 'updatedByName', 'createdAt', 'serverUpdatedAt'
+        ])
+        && isSharedWorkspace(data.workspaceId)
+        && isValidId(data.id)
+        && data.ownerKind is string && data.ownerKind in ['route', 'tower', 'inspection']
+        && isValidId(data.ownerId)
+        && data.category is string && data.category in ['actual', 'inspection']
+        && data.dataUrl is string && data.dataUrl.size() >= 1 && data.dataUrl.size() <= 750000
+        && data.caption is string && data.caption.size() <= 500
+        && data.capturedAt is string && data.capturedAt.size() <= 64
+        && data.fileName is string && data.fileName.size() <= 240
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && isOptionalString(data, 'updatedByName', 120)
+        && data.createdAt is timestamp
+        && data.serverUpdatedAt is timestamp
+        && data.serverUpdatedAt == request.time;
+    }
+
+    // ---- Collection Rules ----
+    match /workspace/{workspaceId} {
+      allow get: if isVerifiedUser() && isValidId(workspaceId) && isSharedWorkspace(workspaceId);
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'ialy_500kv_shared';
+      allow create: if isVerifiedUser()
+        && isValidId(workspaceId)
+        && isSharedWorkspace(workspaceId)
+        && isValidWorkspaceMeta(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(workspaceId)
+        && isSharedWorkspace(workspaceId)
+        && isValidWorkspaceMeta(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'initialized', 'version', 'lastEditedByUid', 'lastEditedByName',
+          'lastActionSummary', 'serverUpdatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /facilities/{facilityId} {
+      allow get: if isVerifiedUser() && isValidId(facilityId);
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'ialy_500kv_shared';
+      allow create: if isVerifiedUser()
+        && isValidId(facilityId)
+        && isValidFacility(incoming())
+        && incoming().id == facilityId
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(facilityId)
+        && isValidFacility(incoming())
+        && incoming().id == existing().id
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'code', 'name', 'latitude', 'longitude', 'colorKey', 'colorHex',
+            'description', 'managementUnit', 'updatedAt', 'updatedByUid',
+            'updatedByName', 'serverUpdatedAt'
+          ])
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /routes/{routeId} {
+      allow get: if isVerifiedUser() && isValidId(routeId);
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'ialy_500kv_shared';
+      allow create: if isVerifiedUser()
+        && isValidId(routeId)
+        && isValidRoute(incoming())
+        && incoming().id == routeId
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(routeId)
+        && isValidRoute(incoming())
+        && incoming().id == existing().id
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'code', 'name', 'colorHex', 'description', 'officialLengthKm',
+            'startPoint', 'endPoint', 'managementUnit', 'updatedAt', 'status',
+            'technicalSpecs', 'operationalSpecs', 'defects', 'updatedByUid',
+            'updatedByName', 'serverUpdatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser() && isValidId(routeId);
+    }
+
+    match /towers/{towerId} {
+      allow get: if isVerifiedUser() && isValidId(towerId);
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'ialy_500kv_shared';
+      allow create: if isVerifiedUser()
+        && isValidId(towerId)
+        && isValidTower(incoming())
+        && incoming().id == towerId
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(towerId)
+        && isValidTower(incoming())
+        && incoming().id == existing().id
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'code', 'name', 'routeId', 'order', 'latitude', 'longitude',
+            'managementUnit', 'updatedAt', 'status', 'technicalSpecs',
+            'operationalSpecs', 'defects', 'updatedByUid', 'updatedByName',
+            'serverUpdatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser() && isValidId(towerId);
+    }
+
+    match /inspections/{inspectionId} {
+      allow get: if isVerifiedUser() && isValidId(inspectionId);
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'ialy_500kv_shared';
+      allow create: if isVerifiedUser()
+        && isValidId(inspectionId)
+        && isValidInspection(incoming())
+        && incoming().id == inspectionId
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(inspectionId)
+        && isValidInspection(incoming())
+        && incoming().id == existing().id
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'targetKind', 'targetId', 'title', 'date', 'inspector', 'content',
+            'description', 'findings', 'recommendation', 'report',
+            'updatedByUid', 'updatedByName', 'serverUpdatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser() && isValidId(inspectionId);
+    }
+
+    match /photos/{photoId} {
+      allow get: if isVerifiedUser() && isValidId(photoId);
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'ialy_500kv_shared';
+      allow create: if isVerifiedUser()
+        && isValidId(photoId)
+        && isValidPhoto(incoming())
+        && incoming().id == photoId
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(photoId)
+        && isValidPhoto(incoming())
+        && incoming().id == existing().id
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().ownerKind == existing().ownerKind
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'caption', 'capturedAt', 'fileName', 'dataUrl',
+            'updatedByUid', 'updatedByName', 'serverUpdatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser() && isValidId(photoId);
+    }
+  }
+}

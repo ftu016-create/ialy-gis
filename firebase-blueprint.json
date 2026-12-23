@@ -1,0 +1,167 @@
+{
+  "entities": {
+    "WorkspaceMeta": {
+      "title": "WorkspaceMeta",
+      "description": "Metadata tracking initialization and latest collaborative edit activity for the shared IALY 500 kV GIS workspace.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "initialized": { "type": "boolean" },
+        "version": { "type": "number" },
+        "lastEditedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lastEditedByName": { "type": "string", "maxLength": 120 },
+        "lastActionSummary": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "initialized", "version", "lastEditedByUid", "createdAt", "serverUpdatedAt"]
+    },
+    "Facility": {
+      "title": "Facility",
+      "description": "A major power plant or substation facility on the IALY 500 kV GIS map.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "colorKey": { "type": "string", "enum": ["blue", "green", "orange"] },
+        "colorHex": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "managementUnit": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "id", "code", "name", "latitude", "longitude", "colorKey", "colorHex", "description", "managementUnit", "updatedAt", "updatedByUid", "createdAt", "serverUpdatedAt"]
+    },
+    "PowerLineRoute": {
+      "title": "PowerLineRoute",
+      "description": "A 500 kV power line route profile (without embedded base64 photos or unbounded inspections).",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "colorHex": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "description": { "type": "string", "maxLength": 3000 },
+        "officialLengthKm": { "type": "number" },
+        "startPoint": { "type": "string", "maxLength": 200 },
+        "endPoint": { "type": "string", "maxLength": 200 },
+        "managementUnit": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Đang cập nhật hồ sơ", "Đã hoàn thiện hồ sơ", "Chưa cập nhật tọa độ", "Cần kiểm tra"] },
+        "technicalSpecs": { "type": "object" },
+        "operationalSpecs": { "type": "object" },
+        "defects": { "type": "array", "description": "Bounded array of up to 50 defect records." },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "id", "code", "name", "colorHex", "description", "managementUnit", "updatedAt", "status", "technicalSpecs", "operationalSpecs", "defects", "updatedByUid", "createdAt", "serverUpdatedAt"]
+    },
+    "Tower": {
+      "title": "Tower",
+      "description": "A 500 kV transmission tower profile (without embedded base64 photos or unbounded inspections).",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "routeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "order": { "type": "number" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "managementUnit": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Đang cập nhật hồ sơ", "Đã hoàn thiện hồ sơ", "Chưa cập nhật tọa độ", "Cần kiểm tra"] },
+        "technicalSpecs": { "type": "object" },
+        "operationalSpecs": { "type": "object" },
+        "defects": { "type": "array", "description": "Bounded array of up to 50 defect records." },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "id", "code", "name", "routeId", "order", "latitude", "longitude", "managementUnit", "updatedAt", "status", "technicalSpecs", "operationalSpecs", "defects", "updatedByUid", "createdAt", "serverUpdatedAt"]
+    },
+    "InspectionBatch": {
+      "title": "InspectionBatch",
+      "description": "An independent day/night inspection batch belonging to a route or tower.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetKind": { "type": "string", "enum": ["route", "tower"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 240 },
+        "date": { "type": "string", "maxLength": 64 },
+        "inspector": { "type": "string", "maxLength": 300 },
+        "content": { "type": "string", "maxLength": 4000 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "findings": { "type": "string", "maxLength": 4000 },
+        "recommendation": { "type": "string", "maxLength": 4000 },
+        "report": { "type": "object" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "id", "targetKind", "targetId", "date", "inspector", "content", "findings", "recommendation", "updatedByUid", "createdAt", "serverUpdatedAt"]
+    },
+    "PhotoAsset": {
+      "title": "PhotoAsset",
+      "description": "A compressed JPEG image attached to a tower, route, or inspection batch.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerKind": { "type": "string", "enum": ["route", "tower", "inspection"] },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["actual", "inspection"] },
+        "dataUrl": { "type": "string", "minLength": 1, "maxLength": 750000 },
+        "caption": { "type": "string", "maxLength": 500 },
+        "capturedAt": { "type": "string", "maxLength": 64 },
+        "fileName": { "type": "string", "maxLength": 240 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "id", "ownerKind", "ownerId", "category", "dataUrl", "caption", "capturedAt", "fileName", "updatedByUid", "createdAt", "serverUpdatedAt"]
+    }
+  },
+  "firestore": {
+    "/workspace/{workspaceId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMeta" },
+      "description": "Singleton workspace initialization and recent activity record."
+    },
+    "/facilities/{facilityId}": {
+      "schema": { "$ref": "#/entities/Facility" },
+      "description": "Power plants and substations."
+    },
+    "/routes/{routeId}": {
+      "schema": { "$ref": "#/entities/PowerLineRoute" },
+      "description": "500 kV transmission line routes."
+    },
+    "/towers/{towerId}": {
+      "schema": { "$ref": "#/entities/Tower" },
+      "description": "500 kV transmission towers."
+    },
+    "/inspections/{inspectionId}": {
+      "schema": { "$ref": "#/entities/InspectionBatch" },
+      "description": "Day and night inspection batches stored separately for conflict-free concurrent editing."
+    },
+    "/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/PhotoAsset" },
+      "description": "Compressed image assets stored individually under Firestore 1 MB document limits."
+    }
+  }
+}
