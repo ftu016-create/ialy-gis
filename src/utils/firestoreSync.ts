@@ -3,8 +3,11 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
+  getDocs,
   limit,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -14,6 +17,8 @@ import {
 } from 'firebase/firestore';
 import { DATASET_SCHEMA_VERSION } from '../data/initialData';
 import {
+  AppUserProfile,
+  AuditLogEntry,
   Facility,
   GisDataset,
   InspectionImageItem,
@@ -21,11 +26,18 @@ import {
   PowerLineRoute,
   Tower,
   TowerImage,
+  UserAccessStatus,
+  UserInvite,
+  UserRole,
 } from '../types/gis';
 import { db, handleFirestoreError, OperationType } from './firebaseApp';
-import { compressDataUrlForFirestore } from './image';
+import {
+  deletePhotoAssetFromStorage,
+  uploadPhotoAsset,
+} from './firebaseStorage';
 
 export const WORKSPACE_ID = 'ialy_500kv_shared';
+export const ROOT_ADMIN_EMAIL = 'f.tu016@gmail.com';
 
 export interface WorkspaceMeta {
   workspaceId: string;
@@ -44,6 +56,15 @@ export interface CloudExistingIds {
   towers: Set<string>;
   inspections: Set<string>;
   photos: Set<string>;
+  photoStoragePaths: Map<string, string>;
+}
+
+export interface CloudCounts {
+  facilities: number;
+  routes: number;
+  towers: number;
+  inspections: number;
+  photos: number;
 }
 
 export interface CloudSyncSnapshot {
@@ -51,31 +72,42 @@ export interface CloudSyncSnapshot {
   hasAnyData: boolean;
   dataset: GisDataset | null;
   existingIds: CloudExistingIds;
-  counts: {
-    facilities: number;
-    routes: number;
-    towers: number;
-    inspections: number;
-    photos: number;
-  };
+  counts: CloudCounts;
+  fromCache: boolean;
+  hasPendingWrites: boolean;
 }
 
 interface CloudFacilityDoc extends Facility {
   workspaceId: string;
+  createdByUid?: string;
+  createdByName?: string;
   updatedByUid: string;
   updatedByName?: string;
+  revision?: number;
+  createdAt?: Timestamp | null;
+  serverUpdatedAt?: Timestamp | null;
 }
 
 interface CloudRouteDoc extends Omit<PowerLineRoute, 'images' | 'inspections'> {
   workspaceId: string;
+  createdByUid?: string;
+  createdByName?: string;
   updatedByUid: string;
   updatedByName?: string;
+  revision?: number;
+  createdAt?: Timestamp | null;
+  serverUpdatedAt?: Timestamp | null;
 }
 
 interface CloudTowerDoc extends Omit<Tower, 'images' | 'inspections'> {
   workspaceId: string;
+  createdByUid?: string;
+  createdByName?: string;
   updatedByUid: string;
   updatedByName?: string;
+  revision?: number;
+  createdAt?: Timestamp | null;
+  serverUpdatedAt?: Timestamp | null;
 }
 
 interface CloudInspectionDoc {
@@ -91,8 +123,13 @@ interface CloudInspectionDoc {
   findings: string;
   recommendation: string;
   report?: InspectionRecord['report'];
+  createdByUid?: string;
+  createdByName?: string;
   updatedByUid: string;
   updatedByName?: string;
+  revision?: number;
+  createdAt?: Timestamp | null;
+  serverUpdatedAt?: Timestamp | null;
 }
 
 interface CloudPhotoDoc {
@@ -102,16 +139,27 @@ interface CloudPhotoDoc {
   ownerId: string;
   category: 'actual' | 'inspection';
   dataUrl: string;
+  storagePath?: string;
   caption: string;
   capturedAt: string;
   fileName: string;
   updatedByUid: string;
   updatedByName?: string;
+  createdAt?: Timestamp | null;
+  serverUpdatedAt?: Timestamp | null;
 }
 
 export function sanitizeFirestoreId(raw: string): string {
   const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
   return cleaned || `item-${Date.now()}`;
+}
+
+export function normalizeEmailKey(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+export function isValidEmailAddress(email: string): boolean {
+  return /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(email.trim());
 }
 
 function getEditorName(user: User): string {
@@ -121,6 +169,13 @@ function getEditorName(user: User): string {
 
 function truncateStr(val: string | undefined, maxLen: number): string {
   return (val ?? '').slice(0, maxLen);
+}
+
+function tsToIso(ts: unknown): string | undefined {
+  if (ts && typeof (ts as Timestamp).toDate === 'function') {
+    return (ts as Timestamp).toDate().toISOString();
+  }
+  return undefined;
 }
 
 function stripUndefined<T extends Record<string, unknown>>(obj: T): Record<string, unknown> {
@@ -134,7 +189,6 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): Record<strin
           : item,
       );
     } else if (val && typeof val === 'object' && !(val instanceof Date)) {
-      // Preserve Firestore FieldValue / Timestamp sentinels if ever present
       if ('_methodName' in val || 'seconds' in val) {
         out[key] = val;
       } else {
@@ -147,14 +201,406 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): Record<strin
   return out;
 }
 
+// ---- RBAC User Profile Bootstrap & Subscription ----
+
+function mapUserDoc(data: Record<string, unknown>): AppUserProfile {
+  return {
+    uid: String(data.uid ?? ''),
+    email: String(data.email ?? ''),
+    displayName: String(data.displayName ?? ''),
+    role: (data.role as UserRole) || 'viewer',
+    status: (data.status as UserAccessStatus) || 'pending',
+    note: typeof data.note === 'string' ? data.note : undefined,
+    approvedByUid: typeof data.approvedByUid === 'string' ? data.approvedByUid : undefined,
+    approvedByName: typeof data.approvedByName === 'string' ? data.approvedByName : undefined,
+    createdAt: tsToIso(data.createdAt),
+    updatedAt: tsToIso(data.updatedAt),
+    lastLoginAt: tsToIso(data.lastLoginAt),
+  };
+}
+
+/**
+ * Ensures the signed-in verified Google user has a `/users/{uid}` RBAC document
+ * strictly matching `firestore.rules`, and listens in real time for Admin role/status updates.
+ */
+export function ensureUserProfileAndSubscribe(
+  user: User,
+  onProfile: (profile: AppUserProfile) => void,
+  onError: (message: string) => void,
+): () => void {
+  let unsubSnapshot: (() => void) | null = null;
+  let cancelled = false;
+
+  const emailLower = normalizeEmailKey(user.email || '');
+  const userRef = doc(db, 'users', user.uid);
+
+  const bootstrap = async () => {
+    try {
+      const existingSnap = await getDoc(userRef);
+      if (cancelled) return;
+
+      if (!existingSnap.exists()) {
+        let initialRole: UserRole = 'viewer';
+        let initialStatus: UserAccessStatus = 'pending';
+
+        if (emailLower === ROOT_ADMIN_EMAIL) {
+          initialRole = 'admin';
+          initialStatus = 'active';
+        } else if (isValidEmailAddress(emailLower)) {
+          try {
+            const inviteSnap = await getDoc(doc(db, 'invites', emailLower));
+            if (inviteSnap.exists()) {
+              const inviteRole = inviteSnap.data()?.role as UserRole | undefined;
+              if (inviteRole === 'admin' || inviteRole === 'editor' || inviteRole === 'viewer') {
+                initialRole = inviteRole;
+                initialStatus = 'active';
+              }
+            }
+          } catch {
+            // No invite found or unreadable -> falls back cleanly to pending viewer
+          }
+        }
+
+        await setDoc(userRef, {
+          uid: user.uid,
+          email: emailLower,
+          displayName: getEditorName(user),
+          role: initialRole,
+          status: initialStatus,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          lastLoginAt: serverTimestamp(),
+        });
+      } else {
+        const data = existingSnap.data();
+        const isRoot = emailLower === ROOT_ADMIN_EMAIL;
+        if (isRoot && (data.role !== 'admin' || data.status !== 'active')) {
+          await updateDoc(userRef, {
+            role: 'admin',
+            status: 'active',
+            displayName: getEditorName(user),
+            updatedAt: serverTimestamp(),
+            lastLoginAt: serverTimestamp(),
+          });
+        } else {
+          await updateDoc(userRef, {
+            displayName: getEditorName(user),
+            updatedAt: serverTimestamp(),
+            lastLoginAt: serverTimestamp(),
+          });
+        }
+      }
+
+      if (cancelled) return;
+
+      unsubSnapshot = onSnapshot(
+        userRef,
+        (snap) => {
+          if (snap.exists()) {
+            onProfile(mapUserDoc(snap.data() as Record<string, unknown>));
+          }
+        },
+        (err) => {
+          onError('Không thể tải thông tin phân quyền tài khoản.');
+          try {
+            handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
+          } catch {
+            // logged
+          }
+        },
+      );
+    } catch (err) {
+      if (cancelled) return;
+      onError('Không thể khởi tạo hồ sơ truy cập tài khoản. Vui lòng thử đăng nhập lại.');
+      try {
+        handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
+      } catch {
+        // logged
+      }
+    }
+  };
+
+  void bootstrap();
+
+  return () => {
+    cancelled = true;
+    if (unsubSnapshot) unsubSnapshot();
+  };
+}
+
+// ---- Admin Subscriptions & Actions ----
+
+export function subscribeToAdminUsersAndInvites(
+  onUsers: (users: AppUserProfile[]) => void,
+  onInvites: (invites: UserInvite[]) => void,
+  onError: (message: string) => void,
+): () => void {
+  const unsubUsers = onSnapshot(
+    query(collection(db, 'users'), limit(200)),
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapUserDoc(d.data() as Record<string, unknown>))
+        .sort((a, b) => {
+          if (a.status === 'pending' && b.status !== 'pending') return -1;
+          if (a.status !== 'pending' && b.status === 'pending') return 1;
+          return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+        });
+      onUsers(list);
+    },
+    (err) => {
+      onError('Không thể tải danh sách tài khoản.');
+      try {
+        handleFirestoreError(err, OperationType.LIST, 'users');
+      } catch {
+        // logged
+      }
+    },
+  );
+
+  const unsubInvites = onSnapshot(
+    query(collection(db, 'invites'), limit(200)),
+    (snap) => {
+      const list: UserInvite[] = snap.docs
+        .map((d) => {
+          const raw = d.data();
+          return {
+            email: String(raw.email ?? d.id),
+            role: (raw.role as UserRole) || 'editor',
+            note: typeof raw.note === 'string' ? raw.note : undefined,
+            invitedByUid: String(raw.invitedByUid ?? ''),
+            invitedByName: String(raw.invitedByName ?? ''),
+            createdAt: tsToIso(raw.createdAt),
+          };
+        })
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      onInvites(list);
+    },
+    (err) => {
+      onError('Không thể tải danh sách email được cấp quyền.');
+      try {
+        handleFirestoreError(err, OperationType.LIST, 'invites');
+      } catch {
+        // logged
+      }
+    },
+  );
+
+  return () => {
+    unsubUsers();
+    unsubInvites();
+  };
+}
+
+export function subscribeToAuditLogs(
+  onLogs: (logs: AuditLogEntry[]) => void,
+  onError: (message: string) => void,
+): () => void {
+  let activeUnsub: (() => void) | null = null;
+  let cancelled = false;
+
+  activeUnsub = onSnapshot(
+    query(
+      collection(db, 'audit_logs'),
+      where('workspaceId', '==', WORKSPACE_ID),
+      orderBy('createdAt', 'desc'),
+      limit(150),
+    ),
+    (snap) => {
+      const logs: AuditLogEntry[] = snap.docs.map((d) => {
+        const raw = d.data();
+        return {
+          id: String(raw.id ?? d.id),
+          actorUid: String(raw.actorUid ?? ''),
+          actorName: String(raw.actorName ?? ''),
+          action: raw.action as AuditLogEntry['action'],
+          targetType: raw.targetType as AuditLogEntry['targetType'],
+          targetId: String(raw.targetId ?? ''),
+          targetLabel: String(raw.targetLabel ?? ''),
+          summary: String(raw.summary ?? ''),
+          createdAt: tsToIso(raw.createdAt),
+        };
+      });
+      onLogs(logs);
+    },
+    (err) => {
+      console.warn('Audit log ordered query fallback:', err);
+      if (cancelled) return;
+      activeUnsub?.();
+      activeUnsub = onSnapshot(
+        query(
+          collection(db, 'audit_logs'),
+          where('workspaceId', '==', WORKSPACE_ID),
+          limit(150),
+        ),
+        (snap) => {
+          const logs: AuditLogEntry[] = snap.docs
+            .map((d) => {
+              const raw = d.data();
+              return {
+                id: String(raw.id ?? d.id),
+                actorUid: String(raw.actorUid ?? ''),
+                actorName: String(raw.actorName ?? ''),
+                action: raw.action as AuditLogEntry['action'],
+                targetType: raw.targetType as AuditLogEntry['targetType'],
+                targetId: String(raw.targetId ?? ''),
+                targetLabel: String(raw.targetLabel ?? ''),
+                summary: String(raw.summary ?? ''),
+                createdAt: tsToIso(raw.createdAt),
+              };
+            })
+            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          onLogs(logs);
+        },
+        (fallbackErr) => {
+          onError('Không thể tải nhật ký hoạt động.');
+          try {
+            handleFirestoreError(fallbackErr, OperationType.LIST, 'audit_logs');
+          } catch {
+            // logged
+          }
+        },
+      );
+    },
+  );
+
+  return () => {
+    cancelled = true;
+    activeUnsub?.();
+  };
+}
+
+export async function writeAuditLog(
+  user: User,
+  entry: Omit<AuditLogEntry, 'id' | 'actorUid' | 'actorName' | 'createdAt'>,
+): Promise<void> {
+  const id = sanitizeFirestoreId(
+    `log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+  );
+  try {
+    await setDoc(doc(db, 'audit_logs', id), {
+      workspaceId: WORKSPACE_ID,
+      id,
+      actorUid: user.uid,
+      actorName: getEditorName(user),
+      action: entry.action,
+      targetType: entry.targetType,
+      targetId: sanitizeFirestoreId(entry.targetId),
+      targetLabel: truncateStr(entry.targetLabel, 240),
+      summary: truncateStr(entry.summary, 400),
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    console.warn('Ghi nhật ký hoạt động không thành công:', err);
+  }
+}
+
+export async function inviteUserByEmail(
+  adminUser: User,
+  rawEmail: string,
+  role: UserRole,
+  note?: string,
+): Promise<void> {
+  const emailKey = normalizeEmailKey(rawEmail);
+  if (!isValidEmailAddress(emailKey)) {
+    throw new Error('Địa chỉ email không hợp lệ.');
+  }
+  const ref = doc(db, 'invites', emailKey);
+  try {
+    const existing = await getDoc(ref);
+    if (existing.exists()) {
+      await updateDoc(ref, {
+        role,
+        ...(note !== undefined ? { note: truncateStr(note, 300) } : {}),
+        invitedByUid: adminUser.uid,
+        invitedByName: getEditorName(adminUser),
+      });
+    } else {
+      await setDoc(ref, {
+        email: emailKey,
+        role,
+        ...(note !== undefined ? { note: truncateStr(note, 300) } : {}),
+        invitedByUid: adminUser.uid,
+        invitedByName: getEditorName(adminUser),
+        createdAt: serverTimestamp(),
+      });
+    }
+    await writeAuditLog(adminUser, {
+      action: 'role_change',
+      targetType: 'user',
+      targetId: sanitizeFirestoreId(emailKey),
+      targetLabel: emailKey,
+      summary: `Cấp quyền trước (${role}) cho email ${emailKey}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `invites/${emailKey}`);
+  }
+}
+
+export async function removeUserInvite(
+  adminUser: User,
+  emailKey: string,
+): Promise<void> {
+  const cleanKey = normalizeEmailKey(emailKey);
+  try {
+    await deleteDoc(doc(db, 'invites', cleanKey));
+    await writeAuditLog(adminUser, {
+      action: 'delete',
+      targetType: 'user',
+      targetId: sanitizeFirestoreId(cleanKey),
+      targetLabel: cleanKey,
+      summary: `Thu hồi lời mời cấp quyền của ${cleanKey}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `invites/${cleanKey}`);
+  }
+}
+
+export async function updateUserAccountAccess(
+  adminUser: User,
+  targetUser: AppUserProfile,
+  nextRole: UserRole,
+  nextStatus: UserAccessStatus,
+  note?: string,
+): Promise<void> {
+  if (normalizeEmailKey(targetUser.email) === ROOT_ADMIN_EMAIL) {
+    throw new Error('Không thể hạ quyền hoặc khóa tài khoản Quản trị viên gốc.');
+  }
+  const ref = doc(db, 'users', targetUser.uid);
+  try {
+    await updateDoc(ref, {
+      role: nextRole,
+      status: nextStatus,
+      ...(note !== undefined ? { note: truncateStr(note, 300) } : {}),
+      approvedByUid: adminUser.uid,
+      approvedByName: getEditorName(adminUser),
+      updatedAt: serverTimestamp(),
+    });
+    await writeAuditLog(adminUser, {
+      action: 'role_change',
+      targetType: 'user',
+      targetId: targetUser.uid,
+      targetLabel: targetUser.email || targetUser.displayName,
+      summary: `Cập nhật quyền tài khoản ${targetUser.email}: vai trò ${nextRole}, trạng thái ${nextStatus}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.uid}`);
+  }
+}
+
+// ---- Operational Data Normalization & Mapping ----
+
 function extractInspectionImageItems(insp: InspectionRecord): InspectionImageItem[] {
   if (Array.isArray(insp.imageItems) && insp.imageItems.length > 0) {
     return insp.imageItems.map((item, idx) => ({
       id: sanitizeFirestoreId(item.id || `${insp.id}-img-${idx + 1}`),
       dataUrl: item.dataUrl,
+      storagePath: item.storagePath,
       caption: item.caption || '',
       capturedAt: item.capturedAt || insp.date || '',
       fileName: item.fileName || `anh_kiem_tra_${idx + 1}.jpg`,
+      uploadedByUid: item.uploadedByUid,
+      uploadedByName: item.uploadedByName,
+      createdAtServer: item.createdAtServer,
     }));
   }
   if (Array.isArray(insp.images) && insp.images.length > 0) {
@@ -182,8 +628,11 @@ function toFacilityDoc(f: Facility, user: User): CloudFacilityDoc {
     description: truncateStr(f.description, 2000),
     managementUnit: truncateStr(f.managementUnit, 200),
     updatedAt: truncateStr(f.updatedAt, 64),
+    createdByUid: user.uid,
+    createdByName: getEditorName(user),
     updatedByUid: user.uid,
     updatedByName: getEditorName(user),
+    revision: 1,
   };
 }
 
@@ -206,8 +655,11 @@ function toRouteDoc(r: PowerLineRoute, user: User): CloudRouteDoc {
     technicalSpecs: r.technicalSpecs,
     operationalSpecs: r.operationalSpecs,
     defects: (r.defects ?? []).slice(0, 50),
+    createdByUid: r.createdByUid ?? user.uid,
+    createdByName: r.createdByName ?? getEditorName(user),
     updatedByUid: user.uid,
     updatedByName: getEditorName(user),
+    revision: r.revision ?? 1,
   };
 }
 
@@ -227,8 +679,11 @@ function toTowerDoc(t: Tower, user: User): CloudTowerDoc {
     technicalSpecs: t.technicalSpecs,
     operationalSpecs: t.operationalSpecs,
     defects: (t.defects ?? []).slice(0, 50),
+    createdByUid: t.createdByUid ?? user.uid,
+    createdByName: t.createdByName ?? getEditorName(user),
     updatedByUid: user.uid,
     updatedByName: getEditorName(user),
+    revision: t.revision ?? 1,
   };
 }
 
@@ -253,32 +708,46 @@ function toInspectionDoc(
     findings: truncateStr(insp.findings, 4000),
     recommendation: truncateStr(insp.recommendation, 4000),
     ...(insp.report ? { report: insp.report } : {}),
+    createdByUid: insp.createdByUid ?? user.uid,
+    createdByName: insp.createdByName ?? getEditorName(user),
     updatedByUid: user.uid,
     updatedByName: getEditorName(user),
+    revision: insp.revision ?? 1,
   };
 }
 
+interface PendingPhotoInput {
+  id: string;
+  ownerKind: 'route' | 'tower' | 'inspection';
+  ownerId: string;
+  category: 'actual' | 'inspection';
+  dataUrl: string;
+  storagePath?: string;
+  caption: string;
+  capturedAt: string;
+  fileName: string;
+}
+
 async function toPhotoDoc(
-  item: {
-    id: string;
-    ownerKind: 'route' | 'tower' | 'inspection';
-    ownerId: string;
-    category: 'actual' | 'inspection';
-    dataUrl: string;
-    caption: string;
-    capturedAt: string;
-    fileName: string;
-  },
+  item: PendingPhotoInput,
   user: User,
 ): Promise<CloudPhotoDoc> {
-  const safeDataUrl = await compressDataUrlForFirestore(item.dataUrl);
+  const uploaded = await uploadPhotoAsset(
+    item.id,
+    item.ownerKind,
+    item.ownerId,
+    item.dataUrl,
+    item.storagePath,
+    user,
+  );
   return {
     workspaceId: WORKSPACE_ID,
     id: sanitizeFirestoreId(item.id),
     ownerKind: item.ownerKind,
     ownerId: sanitizeFirestoreId(item.ownerId),
     category: item.category,
-    dataUrl: safeDataUrl,
+    dataUrl: uploaded.url,
+    ...(uploaded.storagePath ? { storagePath: truncateStr(uploaded.storagePath, 500) } : {}),
     caption: truncateStr(item.caption, 500),
     capturedAt: truncateStr(item.capturedAt, 64),
     fileName: truncateStr(item.fileName || 'anh.jpg', 240),
@@ -296,19 +765,7 @@ interface NormalizedLocalMaps {
   routes: Map<string, CloudRouteDoc>;
   towers: Map<string, CloudTowerDoc>;
   inspections: Map<string, CloudInspectionDoc>;
-  photos: Map<
-    string,
-    {
-      id: string;
-      ownerKind: 'route' | 'tower' | 'inspection';
-      ownerId: string;
-      category: 'actual' | 'inspection';
-      dataUrl: string;
-      caption: string;
-      capturedAt: string;
-      fileName: string;
-    }
-  >;
+  photos: Map<string, PendingPhotoInput>;
 }
 
 function extractNormalizedMaps(dataset: GisDataset, user: User): NormalizedLocalMaps {
@@ -316,7 +773,7 @@ function extractNormalizedMaps(dataset: GisDataset, user: User): NormalizedLocal
   const routes = new Map<string, CloudRouteDoc>();
   const towers = new Map<string, CloudTowerDoc>();
   const inspections = new Map<string, CloudInspectionDoc>();
-  const photos: NormalizedLocalMaps['photos'] = new Map();
+  const photos = new Map<string, PendingPhotoInput>();
 
   for (const f of dataset.facilities) {
     const docData = toFacilityDoc(f, user);
@@ -335,6 +792,7 @@ function extractNormalizedMaps(dataset: GisDataset, user: User): NormalizedLocal
         ownerId: routeDoc.id,
         category: img.category || 'actual',
         dataUrl: img.dataUrl,
+        storagePath: img.storagePath,
         caption: img.caption || '',
         capturedAt: img.capturedAt || '',
         fileName: img.fileName || 'anh.jpg',
@@ -351,6 +809,7 @@ function extractNormalizedMaps(dataset: GisDataset, user: User): NormalizedLocal
           ownerId: inspDoc.id,
           category: 'inspection',
           dataUrl: img.dataUrl,
+          storagePath: img.storagePath,
           caption: img.caption || '',
           capturedAt: img.capturedAt || insp.date || '',
           fileName: img.fileName || 'anh_kiem_tra.jpg',
@@ -371,6 +830,7 @@ function extractNormalizedMaps(dataset: GisDataset, user: User): NormalizedLocal
         ownerId: towerDoc.id,
         category: img.category || 'actual',
         dataUrl: img.dataUrl,
+        storagePath: img.storagePath,
         caption: img.caption || '',
         capturedAt: img.capturedAt || '',
         fileName: img.fileName || 'anh.jpg',
@@ -387,6 +847,7 @@ function extractNormalizedMaps(dataset: GisDataset, user: User): NormalizedLocal
           ownerId: inspDoc.id,
           category: 'inspection',
           dataUrl: img.dataUrl,
+          storagePath: img.storagePath,
           caption: img.caption || '',
           capturedAt: img.capturedAt || insp.date || '',
           fileName: img.fileName || 'anh_kiem_tra.jpg',
@@ -398,8 +859,17 @@ function extractNormalizedMaps(dataset: GisDataset, user: User): NormalizedLocal
   return { facilities, routes, towers, inspections, photos };
 }
 
-function comparableWithoutAuthor(obj: object): Record<string, unknown> {
-  const { updatedByUid: _u, updatedByName: _n, ...rest } = obj as Record<string, unknown>;
+function comparableWithoutMeta(obj: object): Record<string, unknown> {
+  const {
+    updatedByUid: _u,
+    updatedByName: _n,
+    createdByUid: _cu,
+    createdByName: _cn,
+    revision: _rev,
+    createdAt: _ca,
+    serverUpdatedAt: _su,
+    ...rest
+  } = obj as Record<string, unknown>;
   return rest;
 }
 
@@ -409,6 +879,7 @@ async function upsertDoc(
   payload: Record<string, unknown>,
   existsInCloud: boolean,
   existingSet: Set<string>,
+  prevRevision = 1,
 ): Promise<void> {
   const ref = doc(db, colName, id);
   const cleaned = stripUndefined(payload);
@@ -427,15 +898,25 @@ async function upsertDoc(
           serverUpdatedAt: serverTimestamp(),
         });
       } else {
-        const { id: _i, workspaceId: _w, ...entityUpdateFields } = cleaned;
+        const {
+          id: _i,
+          workspaceId: _w,
+          createdByUid: _cu,
+          createdByName: _cn,
+          createdAt: _ca,
+          ...entityUpdateFields
+        } = cleaned;
+        const nextRevision = Math.max(1, prevRevision) + 1;
         await updateDoc(ref, {
           ...entityUpdateFields,
+          revision: nextRevision,
           serverUpdatedAt: serverTimestamp(),
         });
       }
     } else {
       await setDoc(ref, {
         ...cleaned,
+        ...(colName !== 'photos' ? { revision: 1 } : {}),
         createdAt: serverTimestamp(),
         serverUpdatedAt: serverTimestamp(),
       });
@@ -454,10 +935,18 @@ async function removeDoc(
   colName: string,
   id: string,
   existingSet: Set<string>,
+  photoStoragePaths?: Map<string, string>,
 ): Promise<void> {
   try {
     await deleteDoc(doc(db, colName, id));
     existingSet.delete(id);
+    if (colName === 'photos' && photoStoragePaths) {
+      const sp = photoStoragePaths.get(id);
+      if (sp) {
+        await deletePhotoAssetFromStorage(sp);
+        photoStoragePaths.delete(id);
+      }
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `${colName}/${id}`);
   }
@@ -503,7 +992,6 @@ async function touchWorkspaceMeta(
 
 /**
  * Computes and writes ONLY the minimal delta between prev and next datasets.
- * Enables concurrent edits by multiple users across different devices without overwriting unrelated items.
  */
 export async function syncDatasetDeltaToCloud(
   prev: GisDataset,
@@ -515,85 +1003,179 @@ export async function syncDatasetDeltaToCloud(
   const nextMaps = extractNormalizedMaps(next, user);
 
   const ops: Promise<void>[] = [];
+  const auditItems: Omit<AuditLogEntry, 'id' | 'actorUid' | 'actorName' | 'createdAt'>[] = [];
   const summaryParts: string[] = [];
 
-  // Facilities (upsert only)
   for (const [id, data] of nextMaps.facilities) {
     const old = prevMaps.facilities.get(id);
-    if (!old || !stableEquals(comparableWithoutAuthor(old), comparableWithoutAuthor(data))) {
+    if (!old || !stableEquals(comparableWithoutMeta(old), comparableWithoutMeta(data))) {
+      const exists = existingIds.facilities.has(id);
       ops.push(
-        upsertDoc('facilities', id, data as unknown as Record<string, unknown>, existingIds.facilities.has(id), existingIds.facilities),
+        upsertDoc(
+          'facilities',
+          id,
+          data as unknown as Record<string, unknown>,
+          exists,
+          existingIds.facilities,
+          old?.revision ?? 1,
+        ),
       );
       summaryParts.push(`công trình ${data.code}`);
+      auditItems.push({
+        action: exists ? 'update' : 'create',
+        targetType: 'facility',
+        targetId: id,
+        targetLabel: data.name,
+        summary: `${exists ? 'Cập nhật' : 'Thêm'} công trình ${data.code}`,
+      });
     }
   }
 
-  // Routes
   for (const [id, data] of nextMaps.routes) {
     const old = prevMaps.routes.get(id);
-    if (!old || !stableEquals(comparableWithoutAuthor(old), comparableWithoutAuthor(data))) {
+    if (!old || !stableEquals(comparableWithoutMeta(old), comparableWithoutMeta(data))) {
+      const exists = existingIds.routes.has(id);
       ops.push(
-        upsertDoc('routes', id, data as unknown as Record<string, unknown>, existingIds.routes.has(id), existingIds.routes),
+        upsertDoc(
+          'routes',
+          id,
+          data as unknown as Record<string, unknown>,
+          exists,
+          existingIds.routes,
+          old?.revision ?? 1,
+        ),
       );
       summaryParts.push(`tuyến ${data.code}`);
+      auditItems.push({
+        action: exists ? 'update' : 'create',
+        targetType: 'route',
+        targetId: id,
+        targetLabel: data.name,
+        summary: `${exists ? 'Cập nhật' : 'Thêm'} tuyến ${data.code}`,
+      });
     }
   }
-  for (const id of prevMaps.routes.keys()) {
+  for (const [id, oldRoute] of prevMaps.routes) {
     if (!nextMaps.routes.has(id) && existingIds.routes.has(id)) {
       ops.push(removeDoc('routes', id, existingIds.routes));
       summaryParts.push(`xóa tuyến ${id}`);
+      auditItems.push({
+        action: 'delete',
+        targetType: 'route',
+        targetId: id,
+        targetLabel: oldRoute.name,
+        summary: `Xóa tuyến ${oldRoute.code}`,
+      });
     }
   }
 
-  // Towers
   for (const [id, data] of nextMaps.towers) {
     const old = prevMaps.towers.get(id);
-    if (!old || !stableEquals(comparableWithoutAuthor(old), comparableWithoutAuthor(data))) {
+    if (!old || !stableEquals(comparableWithoutMeta(old), comparableWithoutMeta(data))) {
+      const exists = existingIds.towers.has(id);
       ops.push(
-        upsertDoc('towers', id, data as unknown as Record<string, unknown>, existingIds.towers.has(id), existingIds.towers),
+        upsertDoc(
+          'towers',
+          id,
+          data as unknown as Record<string, unknown>,
+          exists,
+          existingIds.towers,
+          old?.revision ?? 1,
+        ),
       );
       summaryParts.push(`trụ ${data.code}`);
+      auditItems.push({
+        action: exists ? 'update' : 'create',
+        targetType: 'tower',
+        targetId: id,
+        targetLabel: data.code,
+        summary: `${exists ? 'Cập nhật' : 'Thêm'} hồ sơ trụ ${data.code}`,
+      });
     }
   }
-  for (const id of prevMaps.towers.keys()) {
+  for (const [id, oldTower] of prevMaps.towers) {
     if (!nextMaps.towers.has(id) && existingIds.towers.has(id)) {
       ops.push(removeDoc('towers', id, existingIds.towers));
       summaryParts.push(`xóa trụ ${id}`);
+      auditItems.push({
+        action: 'delete',
+        targetType: 'tower',
+        targetId: id,
+        targetLabel: oldTower.code,
+        summary: `Xóa hồ sơ trụ ${oldTower.code}`,
+      });
     }
   }
 
-  // Inspections
   for (const [id, data] of nextMaps.inspections) {
     const old = prevMaps.inspections.get(id);
-    if (!old || !stableEquals(comparableWithoutAuthor(old), comparableWithoutAuthor(data))) {
+    if (!old || !stableEquals(comparableWithoutMeta(old), comparableWithoutMeta(data))) {
+      const exists = existingIds.inspections.has(id);
       ops.push(
-        upsertDoc('inspections', id, data as unknown as Record<string, unknown>, existingIds.inspections.has(id), existingIds.inspections),
+        upsertDoc(
+          'inspections',
+          id,
+          data as unknown as Record<string, unknown>,
+          exists,
+          existingIds.inspections,
+          old?.revision ?? 1,
+        ),
       );
-      summaryParts.push(`đợt kiểm tra`);
+      summaryParts.push('đợt kiểm tra');
+      auditItems.push({
+        action: exists ? 'update' : 'create',
+        targetType: 'inspection',
+        targetId: id,
+        targetLabel: data.title || `Phiếu kiểm tra ${data.date}`,
+        summary: `${exists ? 'Cập nhật' : 'Tạo mới'} đợt kiểm tra (${data.targetId})`,
+      });
     }
   }
-  for (const id of prevMaps.inspections.keys()) {
+  for (const [id, oldInsp] of prevMaps.inspections) {
     if (!nextMaps.inspections.has(id) && existingIds.inspections.has(id)) {
       ops.push(removeDoc('inspections', id, existingIds.inspections));
-      summaryParts.push(`xóa đợt kiểm tra`);
+      summaryParts.push('xóa đợt kiểm tra');
+      auditItems.push({
+        action: 'delete',
+        targetType: 'inspection',
+        targetId: id,
+        targetLabel: oldInsp.title || oldInsp.date,
+        summary: `Xóa đợt kiểm tra ${oldInsp.title || oldInsp.date}`,
+      });
     }
   }
 
-  // Photos
   for (const [id, item] of nextMaps.photos) {
     const old = prevMaps.photos.get(id);
     if (!old || !stableEquals(old, item)) {
+      const exists = existingIds.photos.has(id);
       const prepared = await toPhotoDoc(item, user);
+      if (prepared.storagePath) {
+        existingIds.photoStoragePaths.set(id, prepared.storagePath);
+      }
       ops.push(
-        upsertDoc('photos', id, prepared as unknown as Record<string, unknown>, existingIds.photos.has(id), existingIds.photos),
+        upsertDoc(
+          'photos',
+          id,
+          prepared as unknown as Record<string, unknown>,
+          exists,
+          existingIds.photos,
+        ),
       );
-      summaryParts.push(`hình ảnh`);
+      summaryParts.push('hình ảnh');
+      auditItems.push({
+        action: 'upload',
+        targetType: 'photo',
+        targetId: id,
+        targetLabel: item.caption || item.fileName,
+        summary: `${exists ? 'Cập nhật' : 'Tải lên'} ảnh ${item.fileName}`,
+      });
     }
   }
   for (const id of prevMaps.photos.keys()) {
     if (!nextMaps.photos.has(id) && existingIds.photos.has(id)) {
-      ops.push(removeDoc('photos', id, existingIds.photos));
-      summaryParts.push(`xóa hình ảnh`);
+      ops.push(removeDoc('photos', id, existingIds.photos, existingIds.photoStoragePaths));
+      summaryParts.push('xóa hình ảnh');
     }
   }
 
@@ -602,32 +1184,48 @@ export async function syncDatasetDeltaToCloud(
   await Promise.all(ops);
   const summary = `Cập nhật ${Array.from(new Set(summaryParts)).slice(0, 3).join(', ')}`;
   await touchWorkspaceMeta(user, existingIds, summary);
+
+  // Best-effort immutable audit entries (capped per batch to stay lean)
+  for (const item of auditItems.slice(0, 6)) {
+    await writeAuditLog(user, item);
+  }
   return ops.length;
 }
 
 /**
- * Explicit user-triggered push of a full local dataset into the shared Firestore workspace.
- * Never called silently on mount.
+ * Idempotent push / migration of a full local dataset into the shared Firestore workspace.
+ * Preserves existing doc IDs so re-running never creates duplicate records.
  */
 export async function pushFullDatasetToCloud(
   dataset: GisDataset,
   user: User,
   existingIds: CloudExistingIds,
   onProgress?: (label: string) => void,
-): Promise<number> {
+): Promise<CloudCounts> {
   const maps = extractNormalizedMaps(dataset, user);
-  let count = 0;
 
   onProgress?.('Đang đồng bộ công trình...');
   for (const [id, data] of maps.facilities) {
-    await upsertDoc('facilities', id, data as unknown as Record<string, unknown>, existingIds.facilities.has(id), existingIds.facilities);
-    count++;
+    await upsertDoc(
+      'facilities',
+      id,
+      data as unknown as Record<string, unknown>,
+      existingIds.facilities.has(id),
+      existingIds.facilities,
+      data.revision ?? 1,
+    );
   }
 
   onProgress?.('Đang đồng bộ tuyến đường dây...');
   for (const [id, data] of maps.routes) {
-    await upsertDoc('routes', id, data as unknown as Record<string, unknown>, existingIds.routes.has(id), existingIds.routes);
-    count++;
+    await upsertDoc(
+      'routes',
+      id,
+      data as unknown as Record<string, unknown>,
+      existingIds.routes.has(id),
+      existingIds.routes,
+      data.revision ?? 1,
+    );
   }
 
   onProgress?.(`Đang đồng bộ ${maps.towers.size} hồ sơ trụ...`);
@@ -635,10 +1233,16 @@ export async function pushFullDatasetToCloud(
   for (let i = 0; i < towerBatch.length; i += 6) {
     await Promise.all(
       towerBatch.slice(i, i + 6).map(([id, data]) =>
-        upsertDoc('towers', id, data as unknown as Record<string, unknown>, existingIds.towers.has(id), existingIds.towers),
+        upsertDoc(
+          'towers',
+          id,
+          data as unknown as Record<string, unknown>,
+          existingIds.towers.has(id),
+          existingIds.towers,
+          data.revision ?? 1,
+        ),
       ),
     );
-    count += Math.min(6, towerBatch.length - i);
   }
 
   onProgress?.(`Đang đồng bộ ${maps.inspections.size} đợt kiểm tra...`);
@@ -646,10 +1250,16 @@ export async function pushFullDatasetToCloud(
   for (let i = 0; i < inspBatch.length; i += 6) {
     await Promise.all(
       inspBatch.slice(i, i + 6).map(([id, data]) =>
-        upsertDoc('inspections', id, data as unknown as Record<string, unknown>, existingIds.inspections.has(id), existingIds.inspections),
+        upsertDoc(
+          'inspections',
+          id,
+          data as unknown as Record<string, unknown>,
+          existingIds.inspections.has(id),
+          existingIds.inspections,
+          data.revision ?? 1,
+        ),
       ),
     );
-    count += Math.min(6, inspBatch.length - i);
   }
 
   if (maps.photos.size > 0) {
@@ -657,9 +1267,17 @@ export async function pushFullDatasetToCloud(
     let donePhotos = 0;
     for (const [id, item] of maps.photos) {
       const prepared = await toPhotoDoc(item, user);
-      await upsertDoc('photos', id, prepared as unknown as Record<string, unknown>, existingIds.photos.has(id), existingIds.photos);
+      if (prepared.storagePath) {
+        existingIds.photoStoragePaths.set(id, prepared.storagePath);
+      }
+      await upsertDoc(
+        'photos',
+        id,
+        prepared as unknown as Record<string, unknown>,
+        existingIds.photos.has(id),
+        existingIds.photos,
+      );
       donePhotos++;
-      count++;
       onProgress?.(`Đang tải hình ảnh (${donePhotos}/${maps.photos.size})...`);
     }
   }
@@ -669,7 +1287,42 @@ export async function pushFullDatasetToCloud(
     existingIds,
     `Đồng bộ ${maps.routes.size} tuyến, ${maps.towers.size} trụ, ${maps.inspections.size} đợt kiểm tra`,
   );
-  return count;
+
+  await writeAuditLog(user, {
+    action: 'migrate',
+    targetType: 'workspace',
+    targetId: WORKSPACE_ID,
+    targetLabel: 'Dữ liệu toàn hệ thống',
+    summary: `Chuyển đổi / đồng bộ toàn bộ: ${maps.facilities.size} công trình, ${maps.routes.size} tuyến, ${maps.towers.size} trụ, ${maps.inspections.size} đợt KT, ${maps.photos.size} ảnh`,
+  });
+
+  return {
+    facilities: maps.facilities.size,
+    routes: maps.routes.size,
+    towers: maps.towers.size,
+    inspections: maps.inspections.size,
+    photos: maps.photos.size,
+  };
+}
+
+/**
+ * Fetches live document counts directly from Firestore for pre/post migration verification.
+ */
+export async function verifyCloudDatasetCounts(): Promise<CloudCounts> {
+  const [facSnap, routeSnap, towerSnap, inspSnap, photoSnap] = await Promise.all([
+    getDocs(query(collection(db, 'facilities'), where('workspaceId', '==', WORKSPACE_ID))),
+    getDocs(query(collection(db, 'routes'), where('workspaceId', '==', WORKSPACE_ID))),
+    getDocs(query(collection(db, 'towers'), where('workspaceId', '==', WORKSPACE_ID))),
+    getDocs(query(collection(db, 'inspections'), where('workspaceId', '==', WORKSPACE_ID))),
+    getDocs(query(collection(db, 'photos'), where('workspaceId', '==', WORKSPACE_ID))),
+  ]);
+  return {
+    facilities: facSnap.size,
+    routes: routeSnap.size,
+    towers: towerSnap.size,
+    inspections: inspSnap.size,
+    photos: photoSnap.size,
+  };
 }
 
 const ROUTE_ORDER = ['1L', '2L', '575'];
@@ -686,8 +1339,8 @@ function assembleDataset(
   const towerPhotos = new Map<string, TowerImage[]>();
   const inspPhotos = new Map<string, InspectionImageItem[]>();
 
-  const sortedPhotos = [...photosDocs].sort((a, b) =>
-    (a.capturedAt || '').localeCompare(b.capturedAt || '') || a.id.localeCompare(b.id),
+  const sortedPhotos = [...photosDocs].sort(
+    (a, b) => (a.capturedAt || '').localeCompare(b.capturedAt || '') || a.id.localeCompare(b.id),
   );
 
   for (const p of sortedPhotos) {
@@ -697,9 +1350,13 @@ function assembleDataset(
         id: p.id,
         category: p.category,
         dataUrl: p.dataUrl,
+        storagePath: p.storagePath,
         caption: p.caption,
         capturedAt: p.capturedAt,
         fileName: p.fileName,
+        uploadedByUid: p.updatedByUid,
+        uploadedByName: p.updatedByName,
+        createdAtServer: tsToIso(p.serverUpdatedAt ?? p.createdAt),
       });
       routePhotos.set(p.ownerId, list);
     } else if (p.ownerKind === 'tower') {
@@ -708,9 +1365,13 @@ function assembleDataset(
         id: p.id,
         category: p.category,
         dataUrl: p.dataUrl,
+        storagePath: p.storagePath,
         caption: p.caption,
         capturedAt: p.capturedAt,
         fileName: p.fileName,
+        uploadedByUid: p.updatedByUid,
+        uploadedByName: p.updatedByName,
+        createdAtServer: tsToIso(p.serverUpdatedAt ?? p.createdAt),
       });
       towerPhotos.set(p.ownerId, list);
     } else if (p.ownerKind === 'inspection') {
@@ -718,9 +1379,13 @@ function assembleDataset(
       list.push({
         id: p.id,
         dataUrl: p.dataUrl,
+        storagePath: p.storagePath,
         caption: p.caption,
         capturedAt: p.capturedAt,
         fileName: p.fileName,
+        uploadedByUid: p.updatedByUid,
+        uploadedByName: p.updatedByName,
+        createdAtServer: tsToIso(p.serverUpdatedAt ?? p.createdAt),
       });
       inspPhotos.set(p.ownerId, list);
     }
@@ -747,6 +1412,13 @@ function assembleDataset(
       images: items.map((i) => i.dataUrl),
       imageItems: items,
       ...(insp.report ? { report: insp.report } : {}),
+      createdByUid: insp.createdByUid,
+      createdByName: insp.createdByName,
+      createdAtServer: tsToIso(insp.createdAt),
+      updatedByUid: insp.updatedByUid,
+      updatedByName: insp.updatedByName,
+      updatedAtServer: tsToIso(insp.serverUpdatedAt),
+      revision: insp.revision ?? 1,
     };
     if (insp.targetKind === 'route') {
       const list = routeInsps.get(insp.targetId) ?? [];
@@ -800,6 +1472,13 @@ function assembleDataset(
       defects: r.defects ?? [],
       images: routePhotos.get(r.id) ?? [],
       inspections: routeInsps.get(r.id) ?? [],
+      createdByUid: r.createdByUid,
+      createdByName: r.createdByName,
+      createdAtServer: tsToIso(r.createdAt),
+      updatedByUid: r.updatedByUid,
+      updatedByName: r.updatedByName,
+      updatedAtServer: tsToIso(r.serverUpdatedAt),
+      revision: r.revision ?? 1,
     }));
 
   const towers: Tower[] = [...towersDocs]
@@ -820,6 +1499,13 @@ function assembleDataset(
       defects: t.defects ?? [],
       images: towerPhotos.get(t.id) ?? [],
       inspections: towerInsps.get(t.id) ?? [],
+      createdByUid: t.createdByUid,
+      createdByName: t.createdByName,
+      createdAtServer: tsToIso(t.createdAt),
+      updatedByUid: t.updatedByUid,
+      updatedByName: t.updatedByName,
+      updatedAtServer: tsToIso(t.serverUpdatedAt),
+      revision: t.revision ?? 1,
     }));
 
   const lastSavedAt =
@@ -838,7 +1524,7 @@ function assembleDataset(
 
 /**
  * Subscribes to all shared workspace collections in real time via Firestore onSnapshot.
- * Never writes back inside onSnapshot callbacks.
+ * Tracks metadata (fromCache / hasPendingWrites) so offline vs server-confirmed writes are clear.
  */
 export function subscribeToSharedWorkspace(
   onSnapshotUpdate: (snapshot: CloudSyncSnapshot) => void,
@@ -851,6 +1537,24 @@ export function subscribeToSharedWorkspace(
   let towers: CloudTowerDoc[] = [];
   let inspections: CloudInspectionDoc[] = [];
   let photos: CloudPhotoDoc[] = [];
+
+  const cacheFlags = {
+    meta: true,
+    facilities: true,
+    routes: true,
+    towers: true,
+    inspections: true,
+    photos: true,
+  };
+
+  const pendingFlags = {
+    meta: false,
+    facilities: false,
+    routes: false,
+    towers: false,
+    inspections: false,
+    photos: false,
+  };
 
   const ready = {
     meta: false,
@@ -879,6 +1583,12 @@ export function subscribeToSharedWorkspace(
     }
     emitTimer = window.setTimeout(() => {
       emitTimer = null;
+      const photoStoragePaths = new Map<string, string>();
+      for (const p of photos) {
+        if (p.storagePath) {
+          photoStoragePaths.set(p.id, p.storagePath);
+        }
+      }
       const existingIds: CloudExistingIds = {
         workspaceExists,
         facilities: new Set(facilities.map((d) => d.id)),
@@ -886,11 +1596,15 @@ export function subscribeToSharedWorkspace(
         towers: new Set(towers.map((d) => d.id)),
         inspections: new Set(inspections.map((d) => d.id)),
         photos: new Set(photos.map((d) => d.id)),
+        photoStoragePaths,
       };
       const hasAnyData = routes.length > 0 || towers.length > 0 || facilities.length > 0;
       const dataset = hasAnyData
         ? assembleDataset(facilities, routes, towers, inspections, photos, meta)
         : null;
+
+      const fromCache = Object.values(cacheFlags).some(Boolean);
+      const hasPendingWrites = Object.values(pendingFlags).some(Boolean);
 
       onSnapshotUpdate({
         meta,
@@ -904,6 +1618,8 @@ export function subscribeToSharedWorkspace(
           inspections: inspections.length,
           photos: photos.length,
         },
+        fromCache,
+        hasPendingWrites,
       });
     }, 60);
   };
@@ -914,7 +1630,11 @@ export function subscribeToSharedWorkspace(
       onError('Đã đạt giới hạn sử dụng miễn phí trong ngày của cơ sở dữ liệu. Giới hạn sẽ đặt lại vào ngày mai.');
       return;
     }
-    onError('Không thể kết nối đồng bộ thời gian thực. Vui lòng kiểm tra tài khoản đăng nhập hoặc thử lại.');
+    if (rawMsg.toLowerCase().includes('permission') || rawMsg.toLowerCase().includes('missing or insufficient')) {
+      onError('Tài khoản hiện tại chưa được cấp quyền truy cập dữ liệu hoặc phiên đăng nhập đã hết hạn.');
+      return;
+    }
+    onError('Không thể kết nối đồng bộ thời gian thực. Vui lòng kiểm tra kết nối Internet hoặc thử lại.');
     try {
       handleFirestoreError(error, op, path);
     } catch {
@@ -924,9 +1644,12 @@ export function subscribeToSharedWorkspace(
 
   const unsubMeta = onSnapshot(
     doc(db, 'workspace', WORKSPACE_ID),
+    { includeMetadataChanges: true },
     (snap) => {
       workspaceExists = snap.exists();
       meta = snap.exists() ? (snap.data() as WorkspaceMeta) : null;
+      cacheFlags.meta = snap.metadata.fromCache;
+      pendingFlags.meta = snap.metadata.hasPendingWrites;
       ready.meta = true;
       scheduleEmit();
     },
@@ -935,8 +1658,11 @@ export function subscribeToSharedWorkspace(
 
   const unsubFacilities = onSnapshot(
     query(collection(db, 'facilities'), where('workspaceId', '==', WORKSPACE_ID), limit(50)),
+    { includeMetadataChanges: true },
     (snap) => {
       facilities = snap.docs.map((d) => d.data() as CloudFacilityDoc);
+      cacheFlags.facilities = snap.metadata.fromCache;
+      pendingFlags.facilities = snap.metadata.hasPendingWrites;
       ready.facilities = true;
       scheduleEmit();
     },
@@ -945,8 +1671,11 @@ export function subscribeToSharedWorkspace(
 
   const unsubRoutes = onSnapshot(
     query(collection(db, 'routes'), where('workspaceId', '==', WORKSPACE_ID), limit(100)),
+    { includeMetadataChanges: true },
     (snap) => {
       routes = snap.docs.map((d) => d.data() as CloudRouteDoc);
+      cacheFlags.routes = snap.metadata.fromCache;
+      pendingFlags.routes = snap.metadata.hasPendingWrites;
       ready.routes = true;
       scheduleEmit();
     },
@@ -955,8 +1684,11 @@ export function subscribeToSharedWorkspace(
 
   const unsubTowers = onSnapshot(
     query(collection(db, 'towers'), where('workspaceId', '==', WORKSPACE_ID), limit(500)),
+    { includeMetadataChanges: true },
     (snap) => {
       towers = snap.docs.map((d) => d.data() as CloudTowerDoc);
+      cacheFlags.towers = snap.metadata.fromCache;
+      pendingFlags.towers = snap.metadata.hasPendingWrites;
       ready.towers = true;
       scheduleEmit();
     },
@@ -965,8 +1697,11 @@ export function subscribeToSharedWorkspace(
 
   const unsubInspections = onSnapshot(
     query(collection(db, 'inspections'), where('workspaceId', '==', WORKSPACE_ID), limit(500)),
+    { includeMetadataChanges: true },
     (snap) => {
       inspections = snap.docs.map((d) => d.data() as CloudInspectionDoc);
+      cacheFlags.inspections = snap.metadata.fromCache;
+      pendingFlags.inspections = snap.metadata.hasPendingWrites;
       ready.inspections = true;
       scheduleEmit();
     },
@@ -975,8 +1710,11 @@ export function subscribeToSharedWorkspace(
 
   const unsubPhotos = onSnapshot(
     query(collection(db, 'photos'), where('workspaceId', '==', WORKSPACE_ID), limit(500)),
+    { includeMetadataChanges: true },
     (snap) => {
       photos = snap.docs.map((d) => d.data() as CloudPhotoDoc);
+      cacheFlags.photos = snap.metadata.fromCache;
+      pendingFlags.photos = snap.metadata.hasPendingWrites;
       ready.photos = true;
       scheduleEmit();
     },

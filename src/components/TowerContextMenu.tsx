@@ -17,6 +17,8 @@ interface TowerContextMenuProps {
   tower: Tower;
   x: number;
   y: number;
+  canEdit?: boolean;
+  canDeleteInfra?: boolean;
   onClose: () => void;
   onSelectTab: (tower: Tower, tab: TowerDetailTab, startEdit?: boolean) => void;
   onOpenInspections: (tower: Tower) => void;
@@ -27,6 +29,8 @@ export const TowerContextMenu: React.FC<TowerContextMenuProps> = ({
   tower,
   x,
   y,
+  canEdit = true,
+  canDeleteInfra = true,
   onClose,
   onSelectTab,
   onOpenInspections,
@@ -56,11 +60,13 @@ export const TowerContextMenu: React.FC<TowerContextMenuProps> = ({
   const clampedX = Math.min(x, window.innerWidth - menuWidth - 12);
   const clampedY = Math.min(Math.max(12, y), window.innerHeight - menuHeight - 12);
 
-  const items: {
+  const allItems: {
     id: string;
     label: string;
     icon: React.ReactNode;
     danger?: boolean;
+    requiresEdit?: boolean;
+    requiresDelete?: boolean;
     action: () => void;
   }[] = [
     {
@@ -109,12 +115,14 @@ export const TowerContextMenu: React.FC<TowerContextMenuProps> = ({
       id: 'edit',
       label: '8. Chỉnh sửa thông tin',
       icon: <Edit3 className="w-3.5 h-3.5 text-blue-400" />,
+      requiresEdit: true,
       action: () => onSelectTab(tower, 'basic', true),
     },
     {
       id: 'upload-image',
       label: '9. Cập nhật hình ảnh',
       icon: <Upload className="w-3.5 h-3.5 text-emerald-400" />,
+      requiresEdit: true,
       action: () => onSelectTab(tower, 'actual-images', true),
     },
     {
@@ -122,9 +130,16 @@ export const TowerContextMenu: React.FC<TowerContextMenuProps> = ({
       label: '10. Xóa hồ sơ',
       icon: <Trash2 className="w-3.5 h-3.5 text-red-400" />,
       danger: true,
+      requiresDelete: true,
       action: () => onDeleteTower(tower),
     },
   ];
+
+  const items = allItems.filter((item) => {
+    if (item.requiresEdit && !canEdit) return false;
+    if (item.requiresDelete && !canDeleteInfra) return false;
+    return true;
+  });
 
   return (
     <div

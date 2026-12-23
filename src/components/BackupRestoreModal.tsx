@@ -13,6 +13,7 @@ import { validateBackupDataset } from '../utils/storage';
 
 interface BackupRestoreModalProps {
   dataset: GisDataset;
+  canRestore?: boolean;
   onClose: () => void;
   onRestoreDataset: (next: GisDataset) => void;
   onResetInitial: () => void;
@@ -20,6 +21,7 @@ interface BackupRestoreModalProps {
 
 export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({
   dataset,
+  canRestore = true,
   onClose,
   onRestoreDataset,
   onResetInitial,
@@ -122,25 +124,29 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({
               <div>
                 <div className="font-semibold text-white">2. Khôi phục từ tệp sao lưu (.json)</div>
                 <div className="text-slate-400 mt-0.5">
-                  Chọn tệp sao lưu đã xuất trước đó để khôi phục dữ liệu.
+                  {canRestore
+                    ? 'Chọn tệp sao lưu đã xuất trước đó để khôi phục dữ liệu.'
+                    : 'Chỉ Quản trị viên (Admin) mới được phép khôi phục/ghi đè dữ liệu tập trung.'}
                 </div>
               </div>
-              <label className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-medium shrink-0 cursor-pointer">
-                <Upload className="w-3.5 h-3.5 text-emerald-400" />
-                Chọn tệp
-                <input
-                  type="file"
-                  accept="application/json,.json"
-                  className="hidden"
-                  onChange={(e) => {
-                    void handleSelectBackupFile(e.target.files?.[0]);
-                    e.target.value = '';
-                  }}
-                />
-              </label>
+              {canRestore && (
+                <label className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-medium shrink-0 cursor-pointer">
+                  <Upload className="w-3.5 h-3.5 text-emerald-400" />
+                  Chọn tệp
+                  <input
+                    type="file"
+                    accept="application/json,.json"
+                    className="hidden"
+                    onChange={(e) => {
+                      void handleSelectBackupFile(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              )}
             </div>
 
-            {pendingBackup && (
+            {canRestore && pendingBackup && (
               <div className="p-3 rounded-lg bg-[#0A1322] border border-emerald-700/60 space-y-2">
                 <div className="text-emerald-300 font-medium">
                   Đã kiểm tra tệp sao lưu hợp lệ:
@@ -165,40 +171,42 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({
           </div>
 
           {/* Reset initial */}
-          <div className="pt-2 border-t border-slate-800 flex items-center justify-between">
-            <span className="text-slate-400">Khôi phục về dữ liệu gốc ban đầu (21 trụ, 3 tuyến, 3 công trình)</span>
-            {!confirmReset ? (
-              <button
-                type="button"
-                onClick={() => setConfirmReset(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Khôi phục gốc
-              </button>
-            ) : (
-              <div className="flex items-center gap-2">
+          {canRestore && (
+            <div className="pt-2 border-t border-slate-800 flex items-center justify-between">
+              <span className="text-slate-400">Khôi phục về dữ liệu gốc ban đầu (21 trụ, 3 tuyến, 3 công trình)</span>
+              {!confirmReset ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    onResetInitial();
-                    setConfirmReset(false);
-                    setSuccessMsg('Đã khôi phục về dữ liệu gốc ban đầu.');
-                  }}
-                  className="px-3 py-1.5 rounded bg-red-600 hover:bg-red-500 text-white font-medium cursor-pointer"
+                  onClick={() => setConfirmReset(true)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 cursor-pointer"
                 >
-                  Xác nhận
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Khôi phục gốc
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmReset(false)}
-                  className="px-3 py-1.5 rounded bg-slate-800 text-slate-300 cursor-pointer"
-                >
-                  Hủy
-                </button>
-              </div>
-            )}
-          </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onResetInitial();
+                      setConfirmReset(false);
+                      setSuccessMsg('Đã khôi phục về dữ liệu gốc ban đầu.');
+                    }}
+                    className="px-3 py-1.5 rounded bg-red-600 hover:bg-red-500 text-white font-medium cursor-pointer"
+                  >
+                    Xác nhận
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReset(false)}
+                    className="px-3 py-1.5 rounded bg-slate-800 text-slate-300 cursor-pointer"
+                  >
+                    Hủy
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

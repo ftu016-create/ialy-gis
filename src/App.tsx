@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Cloud, Loader2, Lock, LogOut, ShieldAlert } from 'lucide-react';
 import { createInitialDataset } from './data/initialData';
 import {
+  AppUserProfile,
   Facility,
   GisDataset,
   LayerVisibility,
@@ -26,9 +28,13 @@ import {
 import {
   CloudExistingIds,
   CloudSyncSnapshot,
+  ensureUserProfileAndSubscribe,
+  normalizeEmailKey,
   pushFullDatasetToCloud,
+  ROOT_ADMIN_EMAIL,
   subscribeToSharedWorkspace,
   syncDatasetDeltaToCloud,
+  writeAuditLog,
 } from './utils/firestoreSync';
 import {
   deleteDriveFile,
@@ -39,7 +45,7 @@ import {
   uploadDatasetToDrive,
 } from './utils/googleDriveSync';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { TopBar } from './components/TopBar';
+import { TopBar, TopBarCloudStatus } from './components/TopBar';
 import { LeftSidebar } from './components/LeftSidebar';
 import { GisMapViewport } from './components/GisMapViewport';
 import { RightDetailPanel } from './components/RightDetailPanel';
@@ -76,15 +82,18 @@ function AppContent() {
 
   // Auth & Real-time Cloud Sync state
   const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [userProfile, setUserProfile] = useState<AppUserProfile | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
   const [driveToken, setDriveToken] = useState<string | null>(null);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [unauthorizedDomain, setUnauthorizedDomain] = useState<string | null>(null);
 
-  const [cloudStatus, setCloudStatus] = useState<
-    'disconnected' | 'connecting' | 'synced' | 'syncing' | 'empty' | 'error'
-  >('disconnected');
+  const [cloudStatus, setCloudStatus] = useState<TopBarCloudStatus>('disconnected');
   const [cloudSnapshot, setCloudSnapshot] = useState<CloudSyncSnapshot | null>(null);
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [cloudProgressLabel, setCloudProgressLabel] = useState<string | null>(null);
@@ -97,6 +106,7 @@ function AppContent() {
     towers: new Set(),
     inspections: new Set(),
     photos: new Set(),
+    photoStoragePaths: new Map(),
   });
   const datasetRef = useRef<GisDataset>(dataset);
   const pendingWritesRef = useRef(0);
@@ -199,6 +209,32 @@ function AppContent() {
     datasetRef.current = dataset;
   }, [dataset]);
 
+  // Track browser network connectivity for offline/sync status reporting
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      setCloudStatus((curr) =>
+        curr === 'offline'
+          ? pendingWritesRef.current > 0
+            ? 'syncing'
+            : 'synced'
+          : curr,
+      );
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      setCloudStatus((curr) =>
+        curr === 'synced' || curr === 'syncing' ? 'offline' : curr,
+      );
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
   // Listen to Firebase Auth state (persists user across reloads; Drive token remains memory-only)
   useEffect(() => {
     const unsubscribe = initAuth((user, token) => {
@@ -206,6 +242,8 @@ function AppContent() {
       setDriveToken(token);
       setIsCheckingAuth(false);
       if (!user) {
+        setUserProfile(null);
+        setProfileError(null);
         setCloudStatus('disconnected');
         setCloudSnapshot(null);
         setCloudError(null);
@@ -218,14 +256,78 @@ function AppContent() {
     return () => unsubscribe();
   }, []);
 
-  // Subscribe to shared Firestore workspace in real time when signed in with a verified Google account
+  // Derive RBAC role & access status from Firebase user + /users/{uid} profile
   const cloudUserId = cloudUser?.uid ?? null;
   const cloudEmailVerified = cloudUser?.emailVerified ?? false;
+  const isSignedIn = Boolean(cloudUser && cloudEmailVerified);
+  const isRootAdmin =
+    isSignedIn && normalizeEmailKey(cloudUser?.email ?? '') === ROOT_ADMIN_EMAIL;
+  const userRole = isSignedIn
+    ? isRootAdmin
+      ? 'admin'
+      : userProfile?.role ?? null
+    : null;
+  const isAccountActive =
+    !isSignedIn || isRootAdmin || userProfile?.status === 'active';
+  const isPendingApproval =
+    isSignedIn && !isRootAdmin && userProfile?.status === 'pending';
+  const isRevoked =
+    isSignedIn && !isRootAdmin && userProfile?.status === 'revoked';
+  const isWaitingProfile =
+    isSignedIn && !isRootAdmin && userProfile === null && !profileError;
+  const isAdmin =
+    isSignedIn &&
+    (isRootAdmin || (userProfile?.status === 'active' && userProfile.role === 'admin'));
+  const canEdit =
+    !isSignedIn ||
+    isAdmin ||
+    (userProfile?.status === 'active' && userProfile?.role === 'editor');
+  const canDeleteInfra = !isSignedIn || isAdmin;
+  const canRestore = !isSignedIn || isAdmin;
+
+  // Bootstrap and subscribe to /users/{uid} profile when signed in
+  useEffect(() => {
+    if (!cloudUser || !cloudUser.emailVerified) {
+      setUserProfile(null);
+      setProfileError(null);
+      return;
+    }
+
+    const unsubscribe = ensureUserProfileAndSubscribe(
+      cloudUser,
+      (profile) => {
+        setUserProfile(profile);
+        setProfileError(null);
+      },
+      (errMsg) => {
+        setProfileError(errMsg);
+      },
+    );
+
+    return () => unsubscribe();
+  }, [cloudUser]);
+
+  // Reflect pending/revoked access state in cloudStatus cleanly
+  useEffect(() => {
+    if (!isSignedIn) return;
+    if (isPendingApproval) {
+      setCloudStatus('pending-approval');
+    } else if (isRevoked) {
+      setCloudStatus('revoked');
+    }
+  }, [isSignedIn, isPendingApproval, isRevoked]);
+
+  // Subscribe to shared Firestore workspace in real time ONLY for active approved accounts
+  const canSubscribeWorkspace = Boolean(
+    cloudUserId &&
+      cloudEmailVerified &&
+      (isRootAdmin || userProfile?.status === 'active'),
+  );
 
   useEffect(() => {
-    if (!cloudUserId || !cloudEmailVerified) return;
+    if (!canSubscribeWorkspace || !cloudUserId) return;
 
-    setCloudStatus('connecting');
+    setCloudStatus(isOnline ? 'connecting' : 'offline');
     setCloudError(null);
     hasLoadedFirstSnapshotRef.current = false;
 
@@ -277,7 +379,13 @@ function AppContent() {
         }
 
         hasLoadedFirstSnapshotRef.current = true;
-        setCloudStatus(pendingWritesRef.current > 0 ? 'syncing' : 'synced');
+        if (!navigator.onLine) {
+          setCloudStatus('offline');
+        } else if (snapshot.hasPendingWrites || pendingWritesRef.current > 0) {
+          setCloudStatus('syncing');
+        } else {
+          setCloudStatus('synced');
+        }
       },
       (errMsg) => {
         setCloudError(errMsg);
@@ -288,11 +396,15 @@ function AppContent() {
     return () => {
       unsubscribe();
     };
-  }, [cloudUserId, cloudEmailVerified, showToast]);
+  }, [canSubscribeWorkspace, cloudUserId, isOnline, showToast]);
 
   // Persist dataset changes to IndexedDB AND enqueue real-time Firestore delta sync
   const persistDataset = useCallback(
     (updater: (prev: GisDataset) => GisDataset) => {
+      if (isSignedIn && !canEdit) {
+        showToast('Tài khoản của bạn đang ở quyền Chỉ xem hoặc chưa được duyệt.');
+        return;
+      }
       const prev = datasetRef.current;
       const next = updater(prev);
       datasetRef.current = next;
@@ -302,9 +414,9 @@ function AppContent() {
         setHasUnsyncedDriveChanges(true);
       }
 
-      if (cloudUser && cloudUser.emailVerified && !isPushingCloudRef.current) {
+      if (cloudUser && cloudUser.emailVerified && isAccountActive && !isPushingCloudRef.current) {
         pendingWritesRef.current += 1;
-        setCloudStatus('syncing');
+        setCloudStatus(navigator.onLine ? 'syncing' : 'offline');
         const userForWrite = cloudUser;
         writeQueueRef.current = writeQueueRef.current
           .then(async () => {
@@ -331,6 +443,10 @@ function AppContent() {
               setCloudError(
                 'Đã đạt giới hạn ghi miễn phí trong ngày của cơ sở dữ liệu. Giới hạn sẽ đặt lại vào ngày mai.',
               );
+            } else if (msg.toLowerCase().includes('permission')) {
+              setCloudError(
+                'Tài khoản không đủ quyền thực hiện thao tác ghi/xóa này trên máy chủ.',
+              );
             } else {
               setCloudError('Đồng bộ thay đổi lên đám mây chưa thành công. Vui lòng thử lại.');
             }
@@ -339,12 +455,14 @@ function AppContent() {
           .finally(() => {
             pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
             if (pendingWritesRef.current === 0) {
-              setCloudStatus((curr) => (curr === 'error' ? 'error' : 'synced'));
+              setCloudStatus((curr) =>
+                curr === 'error' ? 'error' : navigator.onLine ? 'synced' : 'offline',
+              );
             }
           });
       }
     },
-    [cloudUser, driveStatus],
+    [cloudUser, driveStatus, isSignedIn, canEdit, isAccountActive, showToast],
   );
 
   // Google Sign-In & Drive helper handlers
@@ -414,6 +532,8 @@ function AppContent() {
   const handleCloudSignOut = useCallback(async () => {
     await logout();
     setCloudUser(null);
+    setUserProfile(null);
+    setProfileError(null);
     setDriveToken(null);
     setDriveStatus(null);
     setCloudSnapshot(null);
@@ -423,7 +543,7 @@ function AppContent() {
   }, [showToast]);
 
   const handlePushLocalToCloud = useCallback(async () => {
-    if (!cloudUser) return;
+    if (!cloudUser || !canEdit) return;
     isPushingCloudRef.current = true;
     setIsPushingCloud(true);
     setCloudStatus('syncing');
@@ -437,7 +557,7 @@ function AppContent() {
       );
       cloudInitializedRef.current = true;
       setCloudProgressLabel(null);
-      setCloudStatus('synced');
+      setCloudStatus(navigator.onLine ? 'synced' : 'offline');
       showToast('Đã đẩy toàn bộ dữ liệu lên đám mây dùng chung.');
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -452,7 +572,7 @@ function AppContent() {
       isPushingCloudRef.current = false;
       setIsPushingCloud(false);
     }
-  }, [cloudUser, showToast]);
+  }, [cloudUser, canEdit, showToast]);
 
   const handleDriveRefresh = useCallback(async () => {
     if (!driveToken) return;
@@ -716,6 +836,11 @@ function AppContent() {
 
   const handleDeleteTower = useCallback(
     (tower: Tower) => {
+      if (!canDeleteInfra) {
+        showToast('Chỉ Quản trị viên (Admin) mới có quyền xóa hồ sơ trụ.');
+        setDeleteConfirmTower(null);
+        return;
+      }
       persistDataset((prev) => ({
         ...prev,
         towers: prev.towers.filter((t) => t.id !== tower.id),
@@ -727,7 +852,7 @@ function AppContent() {
       setDeleteConfirmTower(null);
       showToast(`Đã xóa hồ sơ trụ ${tower.code}.`);
     },
-    [persistDataset, selectedTowerId, showToast],
+    [canDeleteInfra, persistDataset, selectedTowerId, showToast],
   );
 
   const handleAddTower = useCallback(
@@ -774,6 +899,11 @@ function AppContent() {
 
   const handleDeleteRoute = useCallback(
     (route: PowerLineRoute) => {
+      if (!canDeleteInfra) {
+        showToast('Chỉ Quản trị viên (Admin) mới có quyền xóa hồ sơ đường dây.');
+        setDeleteConfirmRoute(null);
+        return;
+      }
       persistDataset((prev) => ({
         ...prev,
         routes: prev.routes.filter((r) => r.id !== route.id),
@@ -792,7 +922,7 @@ function AppContent() {
       setDeleteConfirmRoute(null);
       showToast(`Đã xóa hồ sơ đường dây ${route.code}.`);
     },
-    [persistDataset, selectedRouteId, selectedTowerId, selectedFacilityId, showToast],
+    [canDeleteInfra, persistDataset, selectedRouteId, selectedTowerId, selectedFacilityId, showToast],
   );
 
   const handleUpdateFacility = useCallback(
@@ -840,6 +970,7 @@ function AppContent() {
         isFullscreen={isFullscreen}
         totalInspections={totalInspections}
         cloudStatus={cloudStatus}
+        userRole={userRole}
         onToggleSidebar={() => setIsSidebarOpen((v) => !v)}
         onToggleFullscreen={handleToggleFullscreen}
         onOpenInspections={() =>
@@ -866,140 +997,228 @@ function AppContent() {
       />
 
       <main className="flex-1 min-h-0 flex relative overflow-hidden">
-        {isSidebarOpen && (
-          <LeftSidebar
-            facilities={dataset.facilities}
-            routes={dataset.routes}
-            towers={dataset.towers}
-            visibleFacilities={visibleFacilities}
-            visibleRouteIds={visibleRouteIds}
-            selectedFacilityId={selectedFacilityId}
-            selectedRouteId={selectedRouteId}
-            onToggleFacilities={() => setVisibleFacilities((v) => !v)}
-            onToggleRouteVisibility={(routeId) =>
-              setVisibleRouteIds((prev) => {
-                const next = new Set(prev);
-                if (next.has(routeId)) next.delete(routeId);
-                else next.add(routeId);
-                return next;
-              })
-            }
-            onToggleAllRoutes={() => {
-              const allVisible = dataset.routes.every((r) => visibleRouteIds.has(r.id));
-              if (allVisible) setVisibleRouteIds(new Set());
-              else setVisibleRouteIds(new Set(dataset.routes.map((r) => r.id)));
-            }}
-            onSelectFacility={handleSelectFacility}
-            onSelectRoute={handleSelectRoute}
-            onZoomRoute={handleZoomRoute}
-            onContextRoute={(route, x, y) => setRouteContextMenu({ route, x, y })}
-            onOpenAddRoute={() =>
-              setDataModalState({
-                open: true,
-                section: 'routes',
-                showAddTower: false,
-                showAddRoute: true,
-              })
-            }
-          />
-        )}
+        {isSignedIn && !isAccountActive ? (
+          <div className="flex-1 flex items-center justify-center p-6 bg-[#070D17]">
+            <div className="w-full max-w-lg rounded-2xl bg-[#0A1322] border border-slate-700 p-6 space-y-4 shadow-2xl">
+              <div className="flex items-start gap-3">
+                <div
+                  className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+                    isWaitingProfile
+                      ? 'bg-sky-500/15 border border-sky-500/40'
+                      : isRevoked
+                        ? 'bg-red-500/15 border border-red-500/40'
+                        : 'bg-amber-500/15 border border-amber-500/40'
+                  }`}
+                >
+                  {isWaitingProfile ? (
+                    <Loader2 className="w-5 h-5 text-sky-400 animate-spin" />
+                  ) : isRevoked ? (
+                    <Lock className="w-5 h-5 text-red-400" />
+                  ) : (
+                    <ShieldAlert className="w-5 h-5 text-amber-400" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-base font-semibold text-white">
+                    {isWaitingProfile
+                      ? 'Đang xác minh tài khoản truy cập'
+                      : isRevoked
+                        ? 'Quyền truy cập đã bị thu hồi'
+                        : 'Tài khoản đang chờ Quản trị viên phê duyệt'}
+                  </h2>
+                  <div className="text-xs text-slate-400 mt-0.5 truncate">
+                    {cloudUser?.displayName || 'Tài khoản Google'} ({cloudUser?.email})
+                  </div>
+                </div>
+              </div>
 
-        {/* Center GIS Map (occupies 85-90%+ of screen when panels collapsed or normal 1920x1080) */}
-        <div className="flex-1 min-w-0 h-full relative">
-          {hydrated ? (
-            <GisMapViewport
-              facilities={dataset.facilities}
-              routes={dataset.routes}
-              towers={dataset.towers}
-              visibleFacilities={visibleFacilities}
-              visibleRouteIds={visibleRouteIds}
-              layerVisibility={layerVisibility}
-              onChangeLayerVisibility={setLayerVisibility}
-              selectedFacilityId={selectedFacilityId}
-              selectedTowerId={selectedTowerId}
-              selectedRouteId={selectedRouteId}
-              flyToRequest={flyToRequest}
-              isPickingCoord={Boolean(pickingTower)}
-              pickingTargetCode={pickingTower?.code ?? null}
-              onCancelPickCoord={() => setPickingTower(null)}
-              onPickCoordinate={handlePickCoordinate}
-              onSelectFacility={handleSelectFacility}
-              onSelectRoute={(route) => {
-                setSelectedTowerId(null);
-                setSelectedFacilityId(null);
-                setSelectedRouteId(route.id);
-              }}
-              onContextRoute={(route, x, y) => setRouteContextMenu({ route, x, y })}
-              onOpenRouteDetail={(route) => handleOpenRouteDetail(route, 'basic', false)}
-              onSelectTower={handleSelectTowerOnMap}
-              onContextTower={(tower, x, y) => setContextMenu({ tower, x, y })}
-              onOpenTowerDetail={(tower) => handleOpenTowerDetail(tower, 'basic', false)}
-              onEditFacility={(fac) => {
-                setSelectedTowerId(null);
-                setSelectedFacilityId(fac.id);
-                setIsRightPanelOpen(true);
-              }}
-            />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center bg-[#070D17] text-xs text-slate-400">
-              Đang khởi tạo bản đồ GIS và tải dữ liệu công trình...
+              {profileError ? (
+                <div className="p-3 rounded-lg bg-red-950/60 border border-red-700/60 text-xs text-red-200">
+                  {profileError}
+                </div>
+              ) : isWaitingProfile ? (
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Đang kiểm tra trạng thái cấp phép trên hệ thống tập trung...
+                </p>
+              ) : isRevoked ? (
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Tài khoản này đã bị tạm khóa hoặc thu hồi quyền truy cập dữ liệu IALY 500 kV. Vui lòng liên hệ Quản trị viên (
+                  <span className="font-mono-tabular text-sky-300">{ROOT_ADMIN_EMAIL}</span>
+                  ) để khôi phục nếu cần.
+                </p>
+              ) : (
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Hệ thống chỉ cho phép người dùng đã được cấp quyền truy cập dữ liệu tập trung. Yêu cầu của bạn đã được ghi nhận — hãy báo Quản trị viên (
+                  <span className="font-mono-tabular text-sky-300">{ROOT_ADMIN_EMAIL}</span>
+                  ) vào mục <strong>Đồng bộ đám mây → Tài khoản &amp; Phân quyền</strong> để kích hoạt tài khoản của bạn. Dữ liệu sẽ tự động tải ngay khi được duyệt.
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setCloudModalOpen(true)}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium cursor-pointer"
+                >
+                  <Cloud className="w-3.5 h-3.5 text-sky-400" />
+                  Thông tin tài khoản
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCloudSignOut()}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  Đăng xuất Google
+                </button>
+              </div>
             </div>
-          )}
+          </div>
+        ) : (
+          <>
+            {isSidebarOpen && (
+              <LeftSidebar
+                facilities={dataset.facilities}
+                routes={dataset.routes}
+                towers={dataset.towers}
+                visibleFacilities={visibleFacilities}
+                visibleRouteIds={visibleRouteIds}
+                selectedFacilityId={selectedFacilityId}
+                selectedRouteId={selectedRouteId}
+                canAddRoute={canEdit}
+                onToggleFacilities={() => setVisibleFacilities((v) => !v)}
+                onToggleRouteVisibility={(routeId) =>
+                  setVisibleRouteIds((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(routeId)) next.delete(routeId);
+                    else next.add(routeId);
+                    return next;
+                  })
+                }
+                onToggleAllRoutes={() => {
+                  const allVisible = dataset.routes.every((r) => visibleRouteIds.has(r.id));
+                  if (allVisible) setVisibleRouteIds(new Set());
+                  else setVisibleRouteIds(new Set(dataset.routes.map((r) => r.id)));
+                }}
+                onSelectFacility={handleSelectFacility}
+                onSelectRoute={handleSelectRoute}
+                onZoomRoute={handleZoomRoute}
+                onContextRoute={(route, x, y) => setRouteContextMenu({ route, x, y })}
+                onOpenAddRoute={() =>
+                  setDataModalState({
+                    open: true,
+                    section: 'routes',
+                    showAddTower: false,
+                    showAddRoute: true,
+                  })
+                }
+              />
+            )}
 
-          {toastMessage && (
-            <div className="pointer-events-none absolute top-14 right-4 z-40 px-3.5 py-2 rounded-lg bg-[#0C1524]/95 border border-sky-500/60 text-xs text-slate-100 shadow-xl">
-              {toastMessage}
+            {/* Center GIS Map */}
+            <div className="flex-1 min-w-0 h-full relative">
+              {hydrated ? (
+                <GisMapViewport
+                  facilities={dataset.facilities}
+                  routes={dataset.routes}
+                  towers={dataset.towers}
+                  visibleFacilities={visibleFacilities}
+                  visibleRouteIds={visibleRouteIds}
+                  layerVisibility={layerVisibility}
+                  onChangeLayerVisibility={setLayerVisibility}
+                  selectedFacilityId={selectedFacilityId}
+                  selectedTowerId={selectedTowerId}
+                  selectedRouteId={selectedRouteId}
+                  flyToRequest={flyToRequest}
+                  isPickingCoord={canEdit && Boolean(pickingTower)}
+                  pickingTargetCode={pickingTower?.code ?? null}
+                  onCancelPickCoord={() => setPickingTower(null)}
+                  onPickCoordinate={handlePickCoordinate}
+                  onSelectFacility={handleSelectFacility}
+                  onSelectRoute={(route) => {
+                    setSelectedTowerId(null);
+                    setSelectedFacilityId(null);
+                    setSelectedRouteId(route.id);
+                  }}
+                  onContextRoute={(route, x, y) => setRouteContextMenu({ route, x, y })}
+                  onOpenRouteDetail={(route) => handleOpenRouteDetail(route, 'basic', false)}
+                  onSelectTower={handleSelectTowerOnMap}
+                  onContextTower={(tower, x, y) => setContextMenu({ tower, x, y })}
+                  onOpenTowerDetail={(tower) => handleOpenTowerDetail(tower, 'basic', false)}
+                  onEditFacility={(fac) => {
+                    setSelectedTowerId(null);
+                    setSelectedFacilityId(fac.id);
+                    setIsRightPanelOpen(true);
+                  }}
+                  canEdit={canEdit}
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center bg-[#070D17] text-xs text-slate-400">
+                  Đang khởi tạo bản đồ GIS và tải dữ liệu công trình...
+                </div>
+              )}
+
+              {toastMessage && (
+                <div className="pointer-events-none absolute top-14 right-4 z-40 px-3.5 py-2 rounded-lg bg-[#0C1524]/95 border border-sky-500/60 text-xs text-slate-100 shadow-xl">
+                  {toastMessage}
+                </div>
+              )}
             </div>
-          )}
-        </div>
 
-        {/* Right Detail Panel */}
-        {isRightPanelOpen && (
-          <RightDetailPanel
-            selectedTower={selectedTower}
-            selectedFacility={selectedFacility}
-            selectedRoute={selectedRoute}
-            routes={dataset.routes}
-            towers={dataset.towers}
-            activeTab={activeTowerTab}
-            activeRouteTab={activeRouteTab}
-            startEditMode={startEditMode}
-            onChangeTab={(tab) => {
-              setStartEditMode(false);
-              setActiveTowerTab(tab);
-            }}
-            onChangeRouteTab={(tab) => {
-              setStartEditMode(false);
-              setActiveRouteTab(tab);
-            }}
-            onClose={() => setIsRightPanelOpen(false)}
-            onUpdateTower={handleUpdateTower}
-            onDeleteTower={(tower) => handleDeleteTower(tower)}
-            onUpdateFacility={handleUpdateFacility}
-            onUpdateRoute={handleUpdateRoute}
-            onDeleteRoute={(route) => handleDeleteRoute(route)}
-            onZoomRoute={handleZoomRoute}
-            onSelectTower={(tower) => handleSelectTowerFromListOrSearch(tower)}
-            onFlyToPoint={(lat, lon) =>
-              setFlyToRequest({ type: 'point', lat, lon, nonce: Date.now() })
-            }
-            onStartPickCoord={(tower) => {
-              setPickingTower(tower);
-              showToast(`Nhấn lên bản đồ để chọn tọa độ cho trụ ${tower.code}.`);
-            }}
-            onOpenLightbox={(src, caption, capturedAt) =>
-              setLightbox({ src, caption, capturedAt })
-            }
-          />
+            {/* Right Detail Panel */}
+            {isRightPanelOpen && (
+              <RightDetailPanel
+                selectedTower={selectedTower}
+                selectedFacility={selectedFacility}
+                selectedRoute={selectedRoute}
+                routes={dataset.routes}
+                towers={dataset.towers}
+                activeTab={activeTowerTab}
+                activeRouteTab={activeRouteTab}
+                startEditMode={startEditMode}
+                canEdit={canEdit}
+                canDeleteInfra={canDeleteInfra}
+                onChangeTab={(tab) => {
+                  setStartEditMode(false);
+                  setActiveTowerTab(tab);
+                }}
+                onChangeRouteTab={(tab) => {
+                  setStartEditMode(false);
+                  setActiveRouteTab(tab);
+                }}
+                onClose={() => setIsRightPanelOpen(false)}
+                onUpdateTower={handleUpdateTower}
+                onDeleteTower={(tower) => handleDeleteTower(tower)}
+                onUpdateFacility={handleUpdateFacility}
+                onUpdateRoute={handleUpdateRoute}
+                onDeleteRoute={(route) => handleDeleteRoute(route)}
+                onZoomRoute={handleZoomRoute}
+                onSelectTower={(tower) => handleSelectTowerFromListOrSearch(tower)}
+                onFlyToPoint={(lat, lon) =>
+                  setFlyToRequest({ type: 'point', lat, lon, nonce: Date.now() })
+                }
+                onStartPickCoord={(tower) => {
+                  if (!canEdit) return;
+                  setPickingTower(tower);
+                  showToast(`Nhấn lên bản đồ để chọn tọa độ cho trụ ${tower.code}.`);
+                }}
+                onOpenLightbox={(src, caption, capturedAt) =>
+                  setLightbox({ src, caption, capturedAt })
+                }
+              />
+            )}
+          </>
         )}
       </main>
 
-      {/* Right-click 10-item Tower Context Menu */}
-      {contextMenu && (
+      {/* Right-click Tower Context Menu */}
+      {isAccountActive && contextMenu && (
         <TowerContextMenu
           tower={contextMenu.tower}
           x={contextMenu.x}
           y={contextMenu.y}
+          canEdit={canEdit}
+          canDeleteInfra={canDeleteInfra}
           onClose={() => setContextMenu(null)}
           onSelectTab={(tower, tab, startEdit) =>
             handleOpenTowerDetail(tower, tab, Boolean(startEdit))
@@ -1014,12 +1233,14 @@ function AppContent() {
         />
       )}
 
-      {/* Right-click 10-item Route Context Menu */}
-      {routeContextMenu && (
+      {/* Right-click Route Context Menu */}
+      {isAccountActive && routeContextMenu && (
         <RouteContextMenu
           route={routeContextMenu.route}
           x={routeContextMenu.x}
           y={routeContextMenu.y}
+          canEdit={canEdit}
+          canDeleteInfra={canDeleteInfra}
           onClose={() => setRouteContextMenu(null)}
           onSelectTab={(route, tab, startEdit) =>
             handleOpenRouteDetail(route, tab, Boolean(startEdit))
@@ -1034,8 +1255,8 @@ function AppContent() {
         />
       )}
 
-      {/* Delete confirmation modal (triggered from context menu item 11) */}
-      {deleteConfirmTower && (
+      {/* Delete confirmation modal */}
+      {canDeleteInfra && deleteConfirmTower && (
         <div
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setDeleteConfirmTower(null)}
@@ -1075,7 +1296,7 @@ function AppContent() {
       )}
 
       {/* Delete confirmation modal for Power Line Route */}
-      {deleteConfirmRoute && (
+      {canDeleteInfra && deleteConfirmRoute && (
         <div
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setDeleteConfirmRoute(null)}
@@ -1115,12 +1336,14 @@ function AppContent() {
       )}
 
       {/* Data Management Modal */}
-      {dataModalState.open && (
+      {isAccountActive && dataModalState.open && (
         <DataManagerModal
           dataset={dataset}
           initialSection={dataModalState.section}
           initialShowAddTower={dataModalState.showAddTower}
           initialShowAddRoute={dataModalState.showAddRoute}
+          canEdit={canEdit}
+          canDeleteInfra={canDeleteInfra}
           onClose={() =>
             setDataModalState((prev) => ({
               ...prev,
@@ -1140,11 +1363,12 @@ function AppContent() {
         />
       )}
 
-      {/* Inspection Batch Manager Modal (standalone outside detail panels) */}
-      {inspectionModalState.open && (
+      {/* Inspection Batch Manager Modal */}
+      {isAccountActive && inspectionModalState.open && (
         <InspectionManagerModal
           dataset={dataset}
           initialTarget={inspectionModalState.initialTarget}
+          canEdit={canEdit}
           onClose={() =>
             setInspectionModalState({ open: false, initialTarget: null })
           }
@@ -1156,11 +1380,13 @@ function AppContent() {
         />
       )}
 
-      {/* Real-time Cloud Sync & Google Drive Backup Modal */}
+      {/* Real-time Cloud Sync, Accounts & Google Drive Backup Modal */}
       {cloudModalOpen && (
         <CloudSyncModal
           dataset={dataset}
           user={cloudUser}
+          userProfile={userProfile}
+          isOnline={isOnline}
           driveToken={driveToken}
           isCheckingAuth={isCheckingAuth}
           isSigningIn={isSigningIn}
@@ -1188,13 +1414,24 @@ function AppContent() {
       )}
 
       {/* Backup & Restore Modal */}
-      {backupModalOpen && (
+      {isAccountActive && backupModalOpen && (
         <BackupRestoreModal
           dataset={dataset}
+          canRestore={canRestore}
           onClose={() => setBackupModalOpen(false)}
           onRestoreDataset={(next) => {
+            if (!canRestore) return;
             const migrated = migrateDatasetIfNeeded(next).dataset;
             persistDataset(() => migrated);
+            if (cloudUser && cloudUser.emailVerified) {
+              void writeAuditLog(cloudUser, {
+                action: 'restore',
+                targetType: 'workspace',
+                targetId: 'ialy_500kv_shared',
+                targetLabel: 'Toàn bộ dữ liệu GIS',
+                summary: `Khôi phục dữ liệu từ bản sao lưu JSON (${migrated.routes.length} tuyến, ${migrated.towers.length} trụ).`,
+              });
+            }
             setVisibleRouteIds(new Set(migrated.routes.map((r) => r.id)));
             setSelectedTowerId(null);
             setSelectedFacilityId(null);
@@ -1203,9 +1440,21 @@ function AppContent() {
             showToast('Đã khôi phục dữ liệu thành công.');
           }}
           onResetInitial={() => {
+            if (!canRestore) return;
             void resetDatasetToInitial().then((fresh) => {
-              datasetRef.current = fresh;
-              setDataset(fresh);
+              if (cloudUser && cloudUser.emailVerified && isAccountActive) {
+                persistDataset(() => fresh);
+                void writeAuditLog(cloudUser, {
+                  action: 'restore',
+                  targetType: 'workspace',
+                  targetId: 'ialy_500kv_shared',
+                  targetLabel: 'Dữ liệu gốc ban đầu',
+                  summary: 'Đặt lại dữ liệu về bộ dữ liệu gốc ban đầu.',
+                });
+              } else {
+                datasetRef.current = fresh;
+                setDataset(fresh);
+              }
               setVisibleRouteIds(new Set(fresh.routes.map((r) => r.id)));
               setSelectedTowerId(null);
               setSelectedFacilityId(null);

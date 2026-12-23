@@ -57,6 +57,7 @@ interface GisMapViewportProps {
   onContextTower: (tower: Tower, clientX: number, clientY: number) => void;
   onOpenTowerDetail: (tower: Tower) => void;
   onEditFacility: (facility: Facility) => void;
+  canEdit?: boolean;
 }
 
 const IMG_W = STATIC_SATELLITE_MAP.width;
@@ -108,6 +109,7 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
   onContextTower,
   onOpenTowerDetail,
   onEditFacility,
+  canEdit = true,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
@@ -1038,7 +1040,7 @@ export const GisMapViewport: React.FC<GisMapViewportProps> = ({
               }}
               className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium cursor-pointer"
             >
-              Cập nhật công trình
+              {canEdit ? 'Cập nhật công trình' : 'Xem thông tin'}
             </button>
           </div>
         </div>

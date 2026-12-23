@@ -32,6 +32,8 @@ interface RouteDetailViewProps {
   towers: Tower[];
   activeTab: RouteDetailTab;
   startEditMode: boolean;
+  canEdit?: boolean;
+  canDeleteInfra?: boolean;
   readImageFile: (file: File) => Promise<string>;
   onChangeTab: (tab: RouteDetailTab) => void;
   onClose: () => void;
@@ -48,6 +50,8 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
   towers,
   activeTab,
   startEditMode,
+  canEdit = true,
+  canDeleteInfra = true,
   readImageFile,
   onChangeTab,
   onClose,
@@ -157,6 +161,14 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
             Hồ sơ {draft.code}
           </h2>
           <div className="text-[11px] text-sky-400 mt-0.5">{draft.status}</div>
+          {(draft.updatedByName || draft.updatedAtServer) && (
+            <div className="text-[10px] text-slate-500 mt-0.5 truncate">
+              Cập nhật: {draft.updatedByName || 'Thành viên'}
+              {draft.updatedAtServer
+                ? ` · ${new Date(draft.updatedAtServer).toLocaleString('vi-VN')}`
+                : ''}
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-1 shrink-0">
           <button
@@ -211,14 +223,16 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
           <div className="space-y-3 text-xs">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-slate-200">Thông tin cơ bản đường dây</span>
-              <button
-                type="button"
-                onClick={() => setIsEditingBasic((v) => !v)}
-                className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
-              >
-                <Edit3 className="w-3 h-3" />
-                {isEditingBasic ? 'Đóng sửa' : 'Chỉnh sửa'}
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditingBasic((v) => !v)}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                >
+                  <Edit3 className="w-3 h-3" />
+                  {isEditingBasic ? 'Đóng sửa' : 'Chỉnh sửa'}
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
@@ -323,7 +337,7 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
               />
             </div>
 
-            {isEditingBasic && (
+            {canEdit && isEditingBasic && (
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -349,40 +363,42 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
               </div>
             )}
 
-            <div className="pt-4 border-t border-slate-800/80">
-              {!confirmDelete ? (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(true)}
-                  className="flex items-center gap-1.5 text-xs text-red-400 hover:text-red-300 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Xóa hồ sơ đường dây này
-                </button>
-              ) : (
-                <div className="p-3 rounded-lg bg-red-950/50 border border-red-700/60 space-y-2">
-                  <div className="text-xs text-red-200">
-                    Xác nhận xóa vĩnh viễn đường dây <strong>{draft.code}</strong>?
+            {canDeleteInfra && (
+              <div className="pt-4 border-t border-slate-800/80">
+                {!confirmDelete ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(true)}
+                    className="flex items-center gap-1.5 text-xs text-red-400 hover:text-red-300 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Xóa hồ sơ đường dây này
+                  </button>
+                ) : (
+                  <div className="p-3 rounded-lg bg-red-950/50 border border-red-700/60 space-y-2">
+                    <div className="text-xs text-red-200">
+                      Xác nhận xóa vĩnh viễn đường dây <strong>{draft.code}</strong>?
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onDeleteRoute(draft)}
+                        className="px-3 py-1.5 rounded bg-red-600 hover:bg-red-500 text-white text-xs font-medium cursor-pointer"
+                      >
+                        Xác nhận xóa
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(false)}
+                        className="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs cursor-pointer"
+                      >
+                        Hủy
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onDeleteRoute(draft)}
-                      className="px-3 py-1.5 rounded bg-red-600 hover:bg-red-500 text-white text-xs font-medium cursor-pointer"
-                    >
-                      Xác nhận xóa
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDelete(false)}
-                      className="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs cursor-pointer"
-                    >
-                      Hủy
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -391,14 +407,16 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
           <div className="space-y-3 text-xs">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-slate-200">Thông số kỹ thuật đường dây</span>
-              <button
-                type="button"
-                onClick={() => setIsEditingTech((v) => !v)}
-                className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
-              >
-                <Edit3 className="w-3 h-3" />
-                {isEditingTech ? 'Đóng sửa' : 'Nhập / Chỉnh sửa'}
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditingTech((v) => !v)}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                >
+                  <Edit3 className="w-3 h-3" />
+                  {isEditingTech ? 'Đóng sửa' : 'Nhập / Chỉnh sửa'}
+                </button>
+              )}
             </div>
 
             {(
@@ -497,14 +515,16 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
           <div className="space-y-3 text-xs">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-slate-200">Thông số vận hành đường dây</span>
-              <button
-                type="button"
-                onClick={() => setIsEditingOps((v) => !v)}
-                className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
-              >
-                <Edit3 className="w-3 h-3" />
-                {isEditingOps ? 'Đóng sửa' : 'Nhập / Chỉnh sửa'}
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditingOps((v) => !v)}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                >
+                  <Edit3 className="w-3 h-3" />
+                  {isEditingOps ? 'Đóng sửa' : 'Nhập / Chỉnh sửa'}
+                </button>
+              )}
             </div>
 
             <div>
@@ -613,6 +633,7 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
           <ActualImagesSection
             title={`Hình ảnh thực tế tuyến ${draft.code}`}
             images={draft.images}
+            canEdit={canEdit}
             readImageFile={readImageFile}
             onSaveImages={(nextImages, msg) =>
               handleSave({ ...draft, images: nextImages }, msg)
@@ -628,17 +649,19 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
               <span className="font-semibold text-slate-200">
                 Lưu ý và tồn tại ({draft.defects.length})
               </span>
-              <button
-                type="button"
-                onClick={() => setShowAddDefect((v) => !v)}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-medium cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Ghi nhận tồn tại
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => setShowAddDefect((v) => !v)}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-medium cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Ghi nhận tồn tại
+                </button>
+              )}
             </div>
 
-            {showAddDefect && (
+            {canEdit && showAddDefect && (
               <div className="p-3 rounded-lg bg-[#0F1B2E] border border-slate-700 space-y-2.5">
                 <div>
                   <label className="block text-[11px] text-slate-400 mb-1">Nội dung tồn tại</label>
@@ -755,18 +778,20 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
                           {def.severity}
                         </strong>
                       </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleSave(
-                            { ...draft, defects: draft.defects.filter((d) => d.id !== def.id) },
-                            'Đã xóa mục tồn tại.',
-                          )
-                        }
-                        className="text-red-400 hover:text-red-300 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSave(
+                              { ...draft, defects: draft.defects.filter((d) => d.id !== def.id) },
+                              'Đã xóa mục tồn tại.',
+                            )
+                          }
+                          className="text-red-400 hover:text-red-300 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                     <div className="text-slate-100">{def.description}</div>
                     {def.remedy && (
@@ -775,6 +800,7 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
                     <div className="flex items-center justify-between pt-1 border-t border-slate-800/80">
                       <span className="text-slate-400">Khắc phục:</span>
                       <select
+                        disabled={!canEdit}
                         value={def.resolutionStatus}
                         onChange={(e) => {
                           const nextStatus = e.target.value as DefectResolutionStatus;
@@ -788,7 +814,7 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
                             'Đã cập nhật trạng thái khắc phục.',
                           );
                         }}
-                        className="px-2 py-1 rounded bg-[#0A1322] border border-slate-700 text-slate-100 text-[11px]"
+                        className="px-2 py-1 rounded bg-[#0A1322] border border-slate-700 text-slate-100 text-[11px] disabled:opacity-75"
                       >
                         <option value="Chưa xử lý">Chưa xử lý</option>
                         <option value="Đang xử lý">Đang xử lý</option>

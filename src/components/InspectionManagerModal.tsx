@@ -34,6 +34,7 @@ export type InspectionTarget =
 interface InspectionManagerModalProps {
   dataset: GisDataset;
   initialTarget?: { kind: 'route' | 'tower'; id: string } | null;
+  canEdit?: boolean;
   onClose: () => void;
   onUpdateRoute: (updated: PowerLineRoute) => void;
   onUpdateTower: (updated: Tower) => void;
@@ -71,6 +72,7 @@ interface FlattenedBatch {
 export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
   dataset,
   initialTarget = null,
+  canEdit = true,
   onClose,
   onUpdateRoute,
   onUpdateTower,
@@ -81,6 +83,7 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
   );
   const [towerRouteFilter, setTowerRouteFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
   const [shiftFilter, setShiftFilter] = useState<'all' | 'day' | 'night'>('all');
   const [showQuickCreate, setShowQuickCreate] = useState(false);
   const [quickTargetKey, setQuickTargetKey] = useState<string>(() =>
@@ -159,6 +162,7 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
   const filteredBatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allBatches.filter((item) => {
+      if (dateFilter && item.record.date !== dateFilter) return false;
       const shift = item.record.report?.shift ?? 'day';
       if (shiftFilter !== 'all' && shift !== shiftFilter) return false;
       if (q) {
@@ -169,6 +173,8 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
           item.record.inspector,
           item.record.content,
           item.record.findings,
+          item.record.createdByName,
+          item.record.updatedByName,
           item.record.report?.docNumber,
           item.record.report?.feederLine,
           item.record.report?.fromPosition,
@@ -181,7 +187,7 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
       }
       return true;
     });
-  }, [allBatches, searchQuery, shiftFilter]);
+  }, [allBatches, searchQuery, dateFilter, shiftFilter]);
 
   const sidebarTowers = useMemo(() => {
     const base =
@@ -447,6 +453,26 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="date"
+                        value={dateFilter}
+                        onChange={(e) => setDateFilter(e.target.value)}
+                        title="Lọc theo ngày kiểm tra"
+                        className="h-9 px-2.5 rounded-lg bg-[#0F1B2E] border border-slate-700 text-xs text-slate-100 font-mono-tabular focus:outline-none focus:border-sky-500"
+                      />
+                      {dateFilter && (
+                        <button
+                          type="button"
+                          onClick={() => setDateFilter('')}
+                          title="Xóa lọc ngày"
+                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
                     <div className="flex items-center p-0.5 rounded-lg bg-[#0F1B2E] border border-slate-700 text-xs">
                       {(
                         [
@@ -470,19 +496,21 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
                       ))}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setShowQuickCreate((v) => !v)}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Lập phiếu kiểm tra mới
-                    </button>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => setShowQuickCreate((v) => !v)}
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Lập phiếu kiểm tra mới
+                      </button>
+                    )}
                   </div>
                 </div>
 
                 {/* Inline Target Picker when creating from Overview */}
-                {showQuickCreate && (
+                {canEdit && showQuickCreate && (
                   <div className="p-3.5 rounded-xl bg-[#0F1B2E] border border-sky-500/50 flex flex-wrap items-end gap-3">
                     <div className="flex-1 min-w-[220px]">
                       <label className="block text-[11px] text-sky-300 font-medium mb-1">
@@ -599,6 +627,13 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
                                   {imgCount} ảnh
                                 </span>
                               </div>
+                              {(rec.createdByName || rec.updatedByName) && (
+                                <div className="text-[10px] text-slate-500 mt-0.5">
+                                  {rec.createdByName && <span>Tạo: {rec.createdByName}</span>}
+                                  {rec.createdByName && rec.updatedByName && <span> · </span>}
+                                  {rec.updatedByName && <span>Sửa: {rec.updatedByName}</span>}
+                                </div>
+                              )}
                             </div>
 
                             <div className="flex items-center gap-1.5 shrink-0">
@@ -611,26 +646,30 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
                                 <FileText className="w-3 h-3" />
                                 Word
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setTarget({ kind: item.ownerKind, id: item.ownerId });
-                                  setPendingNew(false);
-                                  setPendingEditId(rec.id);
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] cursor-pointer"
-                              >
-                                <Edit3 className="w-3 h-3" />
-                                Mở sửa
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteFromOverview(item)}
-                                title="Xóa đợt kiểm tra"
-                                className="p-1.5 rounded-lg text-red-400 hover:text-red-300 hover:bg-slate-800 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              {canEdit && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTarget({ kind: item.ownerKind, id: item.ownerId });
+                                      setPendingNew(false);
+                                      setPendingEditId(rec.id);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] cursor-pointer"
+                                  >
+                                    <Edit3 className="w-3 h-3" />
+                                    Mở sửa
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteFromOverview(item)}
+                                    title="Xóa đợt kiểm tra"
+                                    className="p-1.5 rounded-lg text-red-400 hover:text-red-300 hover:bg-slate-800 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
+                              )}
                             </div>
                           </div>
 
@@ -679,6 +718,7 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
                   key={`route-${selectedRoute.id}`}
                   inspections={selectedRoute.inspections}
                   entityLabel={selectedRoute.code}
+                  canEdit={canEdit}
                   defaults={{
                     managementUnit: selectedRoute.managementUnit,
                     feederLine: selectedRoute.name,
@@ -750,6 +790,7 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
                   key={`tower-${selectedTower.id}`}
                   inspections={selectedTower.inspections}
                   entityLabel={getTowerDisplayLabel(selectedTower)}
+                  canEdit={canEdit}
                   defaults={{
                     managementUnit: selectedTower.managementUnit,
                     feederLine:

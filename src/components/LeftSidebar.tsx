@@ -31,6 +31,7 @@ interface LeftSidebarProps {
   visibleRouteIds: Set<string>;
   selectedFacilityId: string | null;
   selectedRouteId: string | null;
+  canAddRoute?: boolean;
   onToggleFacilities: () => void;
   onToggleRouteVisibility: (routeId: string) => void;
   onToggleAllRoutes: () => void;
@@ -49,6 +50,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   visibleRouteIds,
   selectedFacilityId,
   selectedRouteId,
+  canAddRoute = true,
   onToggleFacilities,
   onToggleRouteVisibility,
   onToggleAllRoutes,
@@ -140,14 +142,16 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
               2. TUYẾN ĐƯỜNG DÂY ({routes.length})
             </h3>
             <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={onOpenAddRoute}
-                title="Thêm tuyến đường dây mới"
-                className="p-1 rounded hover:bg-slate-800 text-sky-400 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
+              {canAddRoute && (
+                <button
+                  type="button"
+                  onClick={onOpenAddRoute}
+                  title="Thêm tuyến đường dây mới"
+                  className="p-1 rounded hover:bg-slate-800 text-sky-400 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onToggleAllRoutes}

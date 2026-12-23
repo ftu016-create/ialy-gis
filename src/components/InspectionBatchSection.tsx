@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ChevronDown,
   ClipboardList,
   Edit3,
@@ -7,6 +8,7 @@ import {
   ImagePlus,
   Moon,
   Plus,
+  RefreshCw,
   Save,
   Sun,
   Trash2,
@@ -28,6 +30,7 @@ import {
   exportInspectionRecordToWord,
   formatVnDate,
 } from '../utils/exportInspectionWord';
+import { validateImageFileBeforeRead } from '../utils/firebaseStorage';
 
 interface InspectionBatchDefaults {
   managementUnit?: string;
@@ -47,6 +50,7 @@ export interface InspectionBatchSuggestions {
 interface InspectionBatchSectionProps {
   inspections: InspectionRecord[];
   entityLabel: string;
+  canEdit?: boolean;
   defaults?: InspectionBatchDefaults;
   suggestions?: InspectionBatchSuggestions;
   initialEditingId?: string | null;
@@ -347,6 +351,7 @@ function summarizeReportFindings(report: InspectionReportData): string {
 export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
   inspections,
   entityLabel,
+  canEdit = true,
   defaults,
   suggestions,
   initialEditingId = null,
@@ -424,7 +429,13 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
 
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editBaseline, setEditBaseline] = useState<{
+    id: string;
+    revision?: number;
+    updatedAtServer?: string;
+  } | null>(null);
   const [exportingId, setExportingId] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -436,6 +447,8 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
 
   const resetForm = () => {
     setEditingId(null);
+    setEditBaseline(null);
+    setUploadError(null);
     setTitle('');
     setDescription('');
     setReport(makeInitialReport('day'));
@@ -446,7 +459,10 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
   };
 
   const handleOpenNew = () => {
+    if (!canEdit) return;
     setEditingId(null);
+    setEditBaseline(null);
+    setUploadError(null);
     setTitle('');
     setDescription('');
     setReport(makeInitialReport('day'));
@@ -457,7 +473,14 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
   };
 
   const handleOpenEdit = (rec: InspectionRecord) => {
+    if (!canEdit) return;
     setEditingId(rec.id);
+    setEditBaseline({
+      id: rec.id,
+      revision: rec.revision,
+      updatedAtServer: rec.updatedAtServer,
+    });
+    setUploadError(null);
     setTitle(rec.title ?? '');
     setDescription(rec.description ?? '');
     if (rec.report) {
@@ -493,6 +516,7 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
   };
 
   useEffect(() => {
+    if (!canEdit) return;
     if (initialEditingId) {
       const target = inspections.find((r) => r.id === initialEditingId);
       if (target) {
@@ -504,24 +528,38 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
       onConsumedInitial?.();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialEditingId, initialShowNew]);
+  }, [initialEditingId, initialShowNew, canEdit]);
 
   const handleUploadDraftImages = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+    if (!canEdit || !files || files.length === 0) return;
+    setUploadError(null);
     const added: InspectionImageItem[] = [];
+    const errors: string[] = [];
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
-      const dataUrl = await readImageFile(f);
-      added.push({
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        dataUrl,
-        caption: imgCaption.trim() || f.name,
-        capturedAt: imgCapturedAt || report.inspectionDate || today(),
-        fileName: f.name,
-      });
+      const validationErr = validateImageFileBeforeRead(f);
+      if (validationErr) {
+        errors.push(validationErr);
+        continue;
+      }
+      try {
+        const dataUrl = await readImageFile(f);
+        added.push({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          dataUrl,
+          caption: imgCaption.trim() || f.name,
+          capturedAt: imgCapturedAt || report.inspectionDate || today(),
+          fileName: f.name,
+        });
+      } catch {
+        errors.push(`Không thể đọc tệp ảnh "${f.name}".`);
+      }
     }
-    setDraftImages((prev) => [...prev, ...added]);
-    setImgCaption('');
+    if (errors.length > 0) setUploadError(errors[0]);
+    if (added.length > 0) {
+      setDraftImages((prev) => [...prev, ...added]);
+      setImgCaption('');
+    }
   };
 
   const buildRecordFromDraft = (): InspectionRecord => {
@@ -531,8 +569,10 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
     const shiftLabel = report.shift === 'night' ? 'Kiểm tra định kỳ đêm' : 'Kiểm tra định kỳ ngày';
     const inspDate = report.inspectionDate || today();
     const summaryFindings = summarizeReportFindings(report);
+    const existing = editingId ? inspections.find((r) => r.id === editingId) : undefined;
 
     return {
+      ...(existing ?? {}),
       id: editingId ?? `${Date.now()}`,
       title: title.trim() || `${shiftLabel} ${formatVnDate(inspDate)}`,
       date: inspDate,
@@ -553,6 +593,7 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
   };
 
   const handleSaveBatch = () => {
+    if (!canEdit) return;
     const record = buildRecordFromDraft();
     if (editingId) {
       onChangeInspections(
@@ -579,20 +620,33 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
   };
 
   const handleQuickAddImages = async (rec: InspectionRecord, files: FileList | null) => {
-    if (!files || files.length === 0) return;
+    if (!canEdit || !files || files.length === 0) return;
+    setUploadError(null);
     const existing = getBatchImages(rec);
     const added: InspectionImageItem[] = [];
+    const errors: string[] = [];
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
-      const dataUrl = await readImageFile(f);
-      added.push({
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        dataUrl,
-        caption: f.name,
-        capturedAt: today(),
-        fileName: f.name,
-      });
+      const validationErr = validateImageFileBeforeRead(f);
+      if (validationErr) {
+        errors.push(validationErr);
+        continue;
+      }
+      try {
+        const dataUrl = await readImageFile(f);
+        added.push({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          dataUrl,
+          caption: f.name,
+          capturedAt: today(),
+          fileName: f.name,
+        });
+      } catch {
+        errors.push(`Không thể đọc tệp ảnh "${f.name}".`);
+      }
     }
+    if (errors.length > 0) setUploadError(errors[0]);
+    if (added.length === 0) return;
     const merged = [...existing, ...added];
     const updated: InspectionRecord = {
       ...rec,
@@ -606,6 +660,7 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
   };
 
   const handleRemoveImageFromBatch = (rec: InspectionRecord, imgId: string) => {
+    if (!canEdit) return;
     const nextImages = getBatchImages(rec).filter((i) => i.id !== imgId);
     const updated: InspectionRecord = {
       ...rec,
@@ -629,6 +684,22 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
     }));
   };
 
+  const liveEditingRecord = editingId
+    ? inspections.find((r) => r.id === editingId) ?? null
+    : null;
+  const hasRemoteConflict = Boolean(
+    showForm &&
+      editingId &&
+      editBaseline &&
+      liveEditingRecord &&
+      ((liveEditingRecord.revision ?? 0) > (editBaseline.revision ?? 0) ||
+        (liveEditingRecord.updatedAtServer &&
+          liveEditingRecord.updatedAtServer !== editBaseline.updatedAtServer)),
+  );
+  const wasDeletedRemotely = Boolean(
+    showForm && editingId && editBaseline && !liveEditingRecord,
+  );
+
   const totalImages = inspections.reduce((acc, r) => acc + getBatchImages(r).length, 0);
 
   return (
@@ -644,18 +715,36 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
             {totalImages} ảnh kiểm tra · {entityLabel}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => (showForm && !editingId ? resetForm() : handleOpenNew())}
-          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium cursor-pointer shrink-0"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Thêm đợt kiểm tra
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={() => (showForm && !editingId ? resetForm() : handleOpenNew())}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium cursor-pointer shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Thêm đợt kiểm tra
+          </button>
+        )}
       </div>
 
+      {uploadError && !showForm && (
+        <div className="p-2.5 rounded-lg bg-red-950/60 border border-red-700/60 text-red-200 text-[11px] flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5">
+            <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+            {uploadError}
+          </span>
+          <button
+            type="button"
+            onClick={() => setUploadError(null)}
+            className="text-red-300 hover:text-white cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Create / Edit Form following Word Template */}
-      {showForm && (
+      {canEdit && showForm && (
         <div className="p-3 rounded-lg bg-[#0F1B2E] border border-slate-700 space-y-3">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-white">
@@ -670,6 +759,56 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
               <X className="w-4 h-4" />
             </button>
           </div>
+
+          {hasRemoteConflict && liveEditingRecord && (
+            <div className="p-2.5 rounded-lg bg-amber-950/60 border border-amber-500/70 text-amber-100 space-y-2 text-[11px]">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div className="leading-relaxed">
+                  <strong>Cảnh báo chỉnh sửa đồng thời:</strong> Phiếu này vừa được{' '}
+                  <strong>{liveEditingRecord.updatedByName || 'thành viên khác'}</strong> cập nhật trên máy chủ lúc{' '}
+                  <span className="font-mono-tabular">
+                    {liveEditingRecord.updatedAtServer
+                      ? new Date(liveEditingRecord.updatedAtServer).toLocaleString('vi-VN')
+                      : 'vừa xong'}
+                  </span>
+                  . Lưu ngay sẽ ghi đè lên bản mới nhất.
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleOpenEdit(liveEditingRecord)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white font-medium cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  Tải lại bản mới nhất từ máy chủ
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditBaseline({
+                      id: liveEditingRecord.id,
+                      revision: liveEditingRecord.revision,
+                      updatedAtServer: liveEditingRecord.updatedAtServer,
+                    })
+                  }
+                  className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                >
+                  Tiếp tục lưu đè
+                </button>
+              </div>
+            </div>
+          )}
+
+          {wasDeletedRemotely && (
+            <div className="p-2.5 rounded-lg bg-red-950/60 border border-red-600/60 text-red-200 text-[11px] flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+              <span>
+                Phiếu kiểm tra này vừa bị xóa trên máy chủ. Nếu bạn bấm <strong>Lưu thay đổi</strong>, hệ thống sẽ tạo lại phiếu này.
+              </span>
+            </div>
+          )}
 
           {/* Shift Selector: Ngày / Đêm */}
           <div>
@@ -1072,6 +1211,12 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
                 }}
               />
             </label>
+            {uploadError && (
+              <div className="p-2 rounded bg-red-950/60 border border-red-700/60 text-red-200 text-[11px] flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                <span>{uploadError}</span>
+              </div>
+            )}
             {draftImages.length > 0 && (
               <div className="grid grid-cols-3 gap-1.5 pt-1">
                 {draftImages.map((img) => (
@@ -1176,6 +1321,20 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
                       {rec.inspector ? ` · ${rec.inspector}` : ''}
                       {filledMembers > 0 ? ` (${filledMembers} thành viên)` : ''}
                     </div>
+                    {(rec.createdByName || rec.updatedByName) && (
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        {rec.createdByName && <span>Tạo: {rec.createdByName}</span>}
+                        {rec.createdByName && rec.updatedByName && <span> · </span>}
+                        {rec.updatedByName && (
+                          <span>
+                            Cập nhật: {rec.updatedByName}
+                            {rec.updatedAtServer
+                              ? ` (${new Date(rec.updatedAtServer).toLocaleString('vi-VN')})`
+                              : ''}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     <button
@@ -1188,27 +1347,31 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
                       <FileText className="w-3 h-3" />
                       Word
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEdit(rec)}
-                      title="Chỉnh sửa đợt kiểm tra"
-                      className="p-1 rounded text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onChangeInspections(
-                          inspections.filter((r) => r.id !== rec.id),
-                          'Đã xóa đợt kiểm tra.',
-                        )
-                      }
-                      title="Xóa đợt kiểm tra"
-                      className="p-1 rounded text-red-400 hover:text-red-300 hover:bg-slate-800 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {canEdit && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(rec)}
+                          title="Chỉnh sửa đợt kiểm tra"
+                          className="p-1 rounded text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onChangeInspections(
+                              inspections.filter((r) => r.id !== rec.id),
+                              'Đã xóa đợt kiểm tra.',
+                            )
+                          }
+                          title="Xóa đợt kiểm tra"
+                          className="p-1 rounded text-red-400 hover:text-red-300 hover:bg-slate-800 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -1249,20 +1412,22 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
                     <span className="text-[11px] text-slate-400">
                       Hình ảnh ({imgs.length})
                     </span>
-                    <label className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 text-[11px] cursor-pointer">
-                      <ImagePlus className="w-3 h-3" />
-                      Thêm ảnh
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        className="hidden"
-                        onChange={(e) => {
-                          void handleQuickAddImages(rec, e.target.files);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
+                    {canEdit && (
+                      <label className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 text-[11px] cursor-pointer">
+                        <ImagePlus className="w-3 h-3" />
+                        Thêm ảnh
+                        <input
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          className="hidden"
+                          onChange={(e) => {
+                            void handleQuickAddImages(rec, e.target.files);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    )}
                   </div>
 
                   {imgs.length > 0 && (
@@ -1281,14 +1446,16 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
                               }
                               className="w-full h-full object-cover cursor-zoom-in group-hover:scale-105 transition-transform"
                             />
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveImageFromBatch(rec, img.id)}
-                              title="Xóa ảnh"
-                              className="absolute top-1 right-1 p-1 rounded bg-black/75 text-red-300 hover:text-white cursor-pointer"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveImageFromBatch(rec, img.id)}
+                                title="Xóa ảnh"
+                                className="absolute top-1 right-1 p-1 rounded bg-black/75 text-red-300 hover:text-white cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
                           </div>
                           <div className="px-2 py-1 text-[10px]">
                             <div className="text-slate-200 truncate">{img.caption}</div>

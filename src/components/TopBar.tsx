@@ -12,7 +12,18 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { Facility, PowerLineRoute, Tower } from '../types/gis';
+import { Facility, PowerLineRoute, Tower, UserRole } from '../types/gis';
+
+export type TopBarCloudStatus =
+  | 'disconnected'
+  | 'connecting'
+  | 'synced'
+  | 'syncing'
+  | 'empty'
+  | 'error'
+  | 'offline'
+  | 'pending-approval'
+  | 'revoked';
 
 interface TopBarProps {
   facilities: Facility[];
@@ -21,7 +32,8 @@ interface TopBarProps {
   isSidebarOpen: boolean;
   isFullscreen: boolean;
   totalInspections: number;
-  cloudStatus: 'disconnected' | 'connecting' | 'synced' | 'syncing' | 'empty' | 'error';
+  cloudStatus: TopBarCloudStatus;
+  userRole?: UserRole | null;
   onToggleSidebar: () => void;
   onToggleFullscreen: () => void;
   onOpenInspections: () => void;
@@ -46,6 +58,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   isFullscreen,
   totalInspections,
   cloudStatus,
+  userRole = null,
   onToggleSidebar,
   onToggleFullscreen,
   onOpenInspections,
@@ -234,15 +247,17 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onOpenCloudSync}
-          title="Đồng bộ đám mây trực tiếp nhiều máy & sao lưu Google Drive"
+          title="Đồng bộ đám mây trực tiếp nhiều máy & quản lý phân quyền"
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
             cloudStatus === 'synced'
               ? 'border-emerald-500/50 text-emerald-200'
               : cloudStatus === 'syncing' || cloudStatus === 'connecting'
                 ? 'border-sky-500/50 text-sky-200'
-                : cloudStatus === 'error'
-                  ? 'border-red-500/50 text-red-200'
-                  : 'border-slate-700/80 text-slate-200'
+                : cloudStatus === 'offline' || cloudStatus === 'pending-approval'
+                  ? 'border-amber-500/50 text-amber-200'
+                  : cloudStatus === 'error' || cloudStatus === 'revoked'
+                    ? 'border-red-500/50 text-red-200'
+                    : 'border-slate-700/80 text-slate-200'
           }`}
         >
           <Cloud
@@ -251,9 +266,11 @@ export const TopBar: React.FC<TopBarProps> = ({
                 ? 'text-emerald-400'
                 : cloudStatus === 'syncing' || cloudStatus === 'connecting'
                   ? 'text-sky-400'
-                  : cloudStatus === 'error'
-                    ? 'text-red-400'
-                    : 'text-slate-400'
+                  : cloudStatus === 'offline' || cloudStatus === 'pending-approval'
+                    ? 'text-amber-400'
+                    : cloudStatus === 'error' || cloudStatus === 'revoked'
+                      ? 'text-red-400'
+                      : 'text-slate-400'
             }`}
           />
           <span className="hidden md:inline">
@@ -261,19 +278,44 @@ export const TopBar: React.FC<TopBarProps> = ({
               ? 'Đã đồng bộ'
               : cloudStatus === 'syncing'
                 ? 'Đang đồng bộ'
-                : cloudStatus === 'error'
-                  ? 'Lỗi đồng bộ'
-                  : 'Đồng bộ đám mây'}
+                : cloudStatus === 'offline'
+                  ? 'Ngoại tuyến'
+                  : cloudStatus === 'pending-approval'
+                    ? 'Chờ duyệt'
+                    : cloudStatus === 'revoked'
+                      ? 'Đã thu hồi'
+                      : cloudStatus === 'error'
+                        ? 'Lỗi đồng bộ'
+                        : 'Đồng bộ đám mây'}
           </span>
+          {userRole && cloudStatus !== 'disconnected' && (
+            <span
+              className={`hidden lg:inline px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                userRole === 'admin'
+                  ? 'bg-amber-500/20 text-amber-300'
+                  : userRole === 'editor'
+                    ? 'bg-sky-500/20 text-sky-300'
+                    : 'bg-slate-700 text-slate-300'
+              }`}
+            >
+              {userRole === 'admin'
+                ? 'Admin'
+                : userRole === 'editor'
+                  ? 'Nhập liệu'
+                  : 'Chỉ xem'}
+            </span>
+          )}
           <span
             className={`w-2 h-2 rounded-full shrink-0 ${
               cloudStatus === 'synced'
                 ? 'bg-emerald-400'
                 : cloudStatus === 'syncing' || cloudStatus === 'connecting'
                   ? 'bg-sky-400 animate-pulse'
-                  : cloudStatus === 'empty'
+                  : cloudStatus === 'empty' ||
+                      cloudStatus === 'offline' ||
+                      cloudStatus === 'pending-approval'
                     ? 'bg-amber-400'
-                    : cloudStatus === 'error'
+                    : cloudStatus === 'error' || cloudStatus === 'revoked'
                       ? 'bg-red-400'
                       : 'bg-slate-500'
             }`}

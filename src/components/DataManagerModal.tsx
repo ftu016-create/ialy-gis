@@ -31,6 +31,8 @@ interface DataManagerModalProps {
   initialSection?: 'towers' | 'routes' | 'facilities';
   initialShowAddTower?: boolean;
   initialShowAddRoute?: boolean;
+  canEdit?: boolean;
+  canDeleteInfra?: boolean;
   onClose: () => void;
   onAddTower: (tower: Tower) => void;
   onDeleteTower: (tower: Tower) => void;
@@ -47,6 +49,8 @@ export const DataManagerModal: React.FC<DataManagerModalProps> = ({
   initialSection = 'towers',
   initialShowAddTower = false,
   initialShowAddRoute = false,
+  canEdit = true,
+  canDeleteInfra = true,
   onClose,
   onAddTower,
   onDeleteTower,
@@ -321,17 +325,19 @@ export const DataManagerModal: React.FC<DataManagerModalProps> = ({
                   </select>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setShowAddTower((v) => !v)}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Thêm trụ mới
-                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAddTower((v) => !v)}
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Thêm trụ mới
+                  </button>
+                )}
               </div>
 
-              {showAddTower && (
+              {canEdit && showAddTower && (
                 <div className="p-4 rounded-xl bg-[#0F1B2E] border border-slate-700 space-y-3 text-xs">
                   <div className="font-semibold text-white">Thêm trụ điện mới</div>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -477,27 +483,28 @@ export const DataManagerModal: React.FC<DataManagerModalProps> = ({
                               >
                                 Mở hồ sơ
                               </button>
-                              {confirmDeleteId === tower.id ? (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    onDeleteTower(tower);
-                                    setConfirmDeleteId(null);
-                                  }}
-                                  className="px-2.5 py-1 rounded bg-red-600 hover:bg-red-500 text-white cursor-pointer"
-                                >
-                                  Xác nhận xóa
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(tower.id)}
-                                  className="p-1 text-red-400 hover:text-red-300 cursor-pointer"
-                                  title="Xóa trụ"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
+                              {canDeleteInfra &&
+                                (confirmDeleteId === tower.id ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onDeleteTower(tower);
+                                      setConfirmDeleteId(null);
+                                    }}
+                                    className="px-2.5 py-1 rounded bg-red-600 hover:bg-red-500 text-white cursor-pointer"
+                                  >
+                                    Xác nhận xóa
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(tower.id)}
+                                    className="p-1 text-red-400 hover:text-red-300 cursor-pointer"
+                                    title="Xóa trụ"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                ))}
                             </div>
                           </td>
                         </tr>
@@ -511,18 +518,20 @@ export const DataManagerModal: React.FC<DataManagerModalProps> = ({
 
           {section === 'routes' && (
             <div className="space-y-4 text-xs">
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setShowAddRoute((v) => !v)}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Thêm tuyến đường dây
-                </button>
-              </div>
+              {canEdit && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddRoute((v) => !v)}
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Thêm tuyến đường dây
+                  </button>
+                </div>
+              )}
 
-              {showAddRoute && (
+              {canEdit && showAddRoute && (
                 <div className="p-4 rounded-xl bg-[#0F1B2E] border border-slate-700 space-y-3">
                   <div className="font-semibold text-white">Thêm tuyến đường dây mới</div>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -627,7 +636,8 @@ export const DataManagerModal: React.FC<DataManagerModalProps> = ({
                               Mở hồ sơ
                             </button>
                           )}
-                          {onDeleteRoute &&
+                          {canDeleteInfra &&
+                            onDeleteRoute &&
                             (confirmDeleteRouteId === r.id ? (
                               <button
                                 type="button"
@@ -971,17 +981,19 @@ export const DataManagerModal: React.FC<DataManagerModalProps> = ({
                             Tọa độ: {fac.latitude}, {fac.longitude} · Đơn vị: {fac.managementUnit}
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingFacId(fac.id);
-                            setFacDraft(structuredClone(fac));
-                          }}
-                          className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 shrink-0 cursor-pointer"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          Cập nhật
-                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingFacId(fac.id);
+                              setFacDraft(structuredClone(fac));
+                            }}
+                            className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 shrink-0 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            Cập nhật
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>

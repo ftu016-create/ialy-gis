@@ -17,6 +17,8 @@ interface RouteContextMenuProps {
   route: PowerLineRoute;
   x: number;
   y: number;
+  canEdit?: boolean;
+  canDeleteInfra?: boolean;
   onClose: () => void;
   onSelectTab: (route: PowerLineRoute, tab: RouteDetailTab, startEdit?: boolean) => void;
   onOpenInspections: (route: PowerLineRoute) => void;
@@ -27,6 +29,8 @@ export const RouteContextMenu: React.FC<RouteContextMenuProps> = ({
   route,
   x,
   y,
+  canEdit = true,
+  canDeleteInfra = true,
   onClose,
   onSelectTab,
   onOpenInspections,
@@ -56,11 +60,13 @@ export const RouteContextMenu: React.FC<RouteContextMenuProps> = ({
   const clampedX = Math.min(x, window.innerWidth - menuWidth - 12);
   const clampedY = Math.min(Math.max(12, y), window.innerHeight - menuHeight - 12);
 
-  const items: {
+  const allItems: {
     id: string;
     label: string;
     icon: React.ReactNode;
     danger?: boolean;
+    requiresEdit?: boolean;
+    requiresDelete?: boolean;
     action: () => void;
   }[] = [
     {
@@ -109,12 +115,14 @@ export const RouteContextMenu: React.FC<RouteContextMenuProps> = ({
       id: 'edit',
       label: '8. Chỉnh sửa thông tin',
       icon: <Edit3 className="w-3.5 h-3.5 text-blue-400" />,
+      requiresEdit: true,
       action: () => onSelectTab(route, 'basic', true),
     },
     {
       id: 'upload-image',
       label: '9. Cập nhật hình ảnh',
       icon: <Upload className="w-3.5 h-3.5 text-emerald-400" />,
+      requiresEdit: true,
       action: () => onSelectTab(route, 'actual-images', true),
     },
     {
@@ -122,9 +130,16 @@ export const RouteContextMenu: React.FC<RouteContextMenuProps> = ({
       label: '10. Xóa hồ sơ đường dây',
       icon: <Trash2 className="w-3.5 h-3.5 text-red-400" />,
       danger: true,
+      requiresDelete: true,
       action: () => onDeleteRoute(route),
     },
   ];
+
+  const items = allItems.filter((item) => {
+    if (item.requiresEdit && !canEdit) return false;
+    if (item.requiresDelete && !canDeleteInfra) return false;
+    return true;
+  });
 
   return (
     <div

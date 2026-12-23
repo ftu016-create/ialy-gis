@@ -71,17 +71,25 @@ export interface TowerImage {
   id: string;
   category: TowerImageCategory;
   dataUrl: string;
+  storagePath?: string;
   capturedAt: string;
   caption: string;
   fileName: string;
+  uploadedByUid?: string;
+  uploadedByName?: string;
+  createdAtServer?: string;
 }
 
 export interface InspectionImageItem {
   id: string;
   dataUrl: string;
+  storagePath?: string;
   caption: string;
   capturedAt: string;
   fileName?: string;
+  uploadedByUid?: string;
+  uploadedByName?: string;
+  createdAtServer?: string;
 }
 
 export type InspectionShift = 'day' | 'night';
@@ -144,6 +152,13 @@ export interface InspectionRecord {
   images: string[];
   imageItems?: InspectionImageItem[];
   report?: InspectionReportData;
+  createdByUid?: string;
+  createdByName?: string;
+  createdAtServer?: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+  updatedAtServer?: string;
+  revision?: number;
 }
 
 export type DefectSeverity = 'Thấp' | 'Trung bình' | 'Cao' | 'Nghiêm trọng';
@@ -175,6 +190,13 @@ export interface PowerLineRoute {
   images: TowerImage[];
   inspections: InspectionRecord[];
   defects: DefectRecord[];
+  createdByUid?: string;
+  createdByName?: string;
+  createdAtServer?: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+  updatedAtServer?: string;
+  revision?: number;
 }
 
 export interface Tower {
@@ -193,6 +215,13 @@ export interface Tower {
   images: TowerImage[];
   inspections: InspectionRecord[];
   defects: DefectRecord[];
+  createdByUid?: string;
+  createdByName?: string;
+  createdAtServer?: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+  updatedAtServer?: string;
+  revision?: number;
 }
 
 export interface GisDataset {
@@ -227,3 +256,41 @@ export type RouteDetailTab =
   | 'actual-images'
   | 'defects'
   | 'spans';
+
+export type UserRole = 'admin' | 'editor' | 'viewer';
+export type UserAccessStatus = 'active' | 'pending' | 'revoked';
+
+export interface AppUserProfile {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  status: UserAccessStatus;
+  note?: string;
+  approvedByUid?: string;
+  approvedByName?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  lastLoginAt?: string;
+}
+
+export interface UserInvite {
+  email: string;
+  role: UserRole;
+  note?: string;
+  invitedByUid: string;
+  invitedByName: string;
+  createdAt?: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorUid: string;
+  actorName: string;
+  action: 'create' | 'update' | 'delete' | 'upload' | 'migrate' | 'role_change' | 'restore';
+  targetType: 'facility' | 'route' | 'tower' | 'inspection' | 'photo' | 'user' | 'workspace';
+  targetId: string;
+  targetLabel: string;
+  summary: string;
+  createdAt?: string;
+}

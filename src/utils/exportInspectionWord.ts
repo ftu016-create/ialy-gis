@@ -476,20 +476,24 @@ function fitDimensions(
   };
 }
 
+async function loadImageElement(src: string, withCors: boolean): Promise<HTMLImageElement> {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    if (withCors) {
+      el.crossOrigin = 'anonymous';
+    }
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Image load failed'));
+    el.src = src;
+  });
+}
+
 async function prepareImageForDocx(item: InspectionImageItem): Promise<PreparedImage | null> {
   try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.crossOrigin = 'anonymous';
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Image load failed'));
-      el.src = item.dataUrl;
-    });
-
-    const natW = img.naturalWidth || img.width || 800;
-    const natH = img.naturalHeight || img.height || 600;
-
     if (item.dataUrl.startsWith('data:')) {
+      const img = await loadImageElement(item.dataUrl, false);
+      const natW = img.naturalWidth || img.width || 800;
+      const natH = img.naturalHeight || img.height || 600;
       const parsed = dataUrlToUint8Array(item.dataUrl);
       const docxType = parsed ? mimeToDocxImageType(parsed.mime) : null;
       if (parsed && docxType) {
@@ -502,9 +506,82 @@ async function prepareImageForDocx(item: InspectionImageItem): Promise<PreparedI
           capturedAt: item.capturedAt || '',
         };
       }
+      // Re-encode non-standard data URL formats (e.g. webp) to JPEG
+      const maxEdge = 1400;
+      const scale = Math.max(natW, natH) > maxEdge ? maxEdge / Math.max(natW, natH) : 1;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(natW * scale));
+      canvas.height = Math.max(1, Math.round(natH * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const jpegUrl = canvas.toDataURL('image/jpeg', 0.88);
+      const reEncoded = dataUrlToUint8Array(jpegUrl);
+      if (!reEncoded) return null;
+      return {
+        data: reEncoded.bytes,
+        type: 'jpg',
+        width: canvas.width,
+        height: canvas.height,
+        caption: item.caption || '',
+        capturedAt: item.capturedAt || '',
+      };
     }
 
-    // Fallback: re-encode (handles webp, blob URLs, or other formats) to JPEG for universal Word support
+    // Remote URL (e.g. Firebase Storage downloadURL): try fetch -> Blob -> exact bytes + dimensions
+    try {
+      const resp = await fetch(item.dataUrl, { mode: 'cors' });
+      if (resp.ok) {
+        const blob = await resp.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        try {
+          const img = await loadImageElement(objectUrl, false);
+          const natW = img.naturalWidth || img.width || 800;
+          const natH = img.naturalHeight || img.height || 600;
+          const docxType = mimeToDocxImageType((blob.type || '').toLowerCase());
+          if (docxType) {
+            const buf = await blob.arrayBuffer();
+            return {
+              data: new Uint8Array(buf),
+              type: docxType,
+              width: natW,
+              height: natH,
+              caption: item.caption || '',
+              capturedAt: item.capturedAt || '',
+            };
+          }
+          const maxEdge = 1400;
+          const scale = Math.max(natW, natH) > maxEdge ? maxEdge / Math.max(natW, natH) : 1;
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(natW * scale));
+          canvas.height = Math.max(1, Math.round(natH * scale));
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const jpegUrl = canvas.toDataURL('image/jpeg', 0.88);
+            const parsed = dataUrlToUint8Array(jpegUrl);
+            if (parsed) {
+              return {
+                data: parsed.bytes,
+                type: 'jpg',
+                width: canvas.width,
+                height: canvas.height,
+                caption: item.caption || '',
+                capturedAt: item.capturedAt || '',
+              };
+            }
+          }
+        } finally {
+          URL.revokeObjectURL(objectUrl);
+        }
+      }
+    } catch {
+      // Fallback below via direct <img> + canvas
+    }
+
+    const img = await loadImageElement(item.dataUrl, true);
+    const natW = img.naturalWidth || img.width || 800;
+    const natH = img.naturalHeight || img.height || 600;
     const maxEdge = 1400;
     const scale = Math.max(natW, natH) > maxEdge ? maxEdge / Math.max(natW, natH) : 1;
     const canvas = document.createElement('canvas');

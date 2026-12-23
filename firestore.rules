@@ -13,15 +13,59 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function isRootAdmin() {
+      return isVerifiedUser() && request.auth.token.email.lower() == 'f.tu016@gmail.com';
+    }
+
+    function userDocExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDocData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
     function isAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'f.tu016@gmail.com';
+      return isRootAdmin() || (
+        isVerifiedUser()
+        && userDocExists()
+        && userDocData().status == 'active'
+        && userDocData().role == 'admin'
+      );
+    }
+
+    function isActiveMember() {
+      return isRootAdmin() || (
+        isVerifiedUser()
+        && userDocExists()
+        && userDocData().status == 'active'
+        && userDocData().role in ['admin', 'editor', 'viewer']
+      );
+    }
+
+    function isEditorOrAdmin() {
+      return isRootAdmin() || (
+        isVerifiedUser()
+        && userDocExists()
+        && userDocData().status == 'active'
+        && userDocData().role in ['admin', 'editor']
+      );
     }
 
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailKey(emailKey) {
+      return emailKey is string
+        && emailKey.size() >= 3
+        && emailKey.size() <= 200
+        && emailKey.matches('^[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}$');
     }
 
     function incoming() {
@@ -44,6 +88,14 @@ service cloud.firestore {
       return !(key in data) || (data[key] is number);
     }
 
+    function isValidRole(role) {
+      return role is string && role in ['admin', 'editor', 'viewer'];
+    }
+
+    function isValidAccessStatus(status) {
+      return status is string && status in ['active', 'pending', 'revoked'];
+    }
+
     function isValidTowerStatus(status) {
       return status is string && status in [
         'Đang cập nhật hồ sơ',
@@ -57,6 +109,37 @@ service cloud.firestore {
       return listVal is list
         && listVal.size() <= 50
         && (listVal.size() == 0 || listVal[0] is map);
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'status', 'note',
+          'approvedByUid', 'approvedByName', 'createdAt', 'updatedAt', 'lastLoginAt'
+        ])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() <= 120
+        && isValidRole(data.role)
+        && isValidAccessStatus(data.status)
+        && isOptionalString(data, 'note', 300)
+        && isOptionalString(data, 'approvedByUid', 128)
+        && isOptionalString(data, 'approvedByName', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time
+        && (!('lastLoginAt' in data) || data.lastLoginAt is timestamp);
+    }
+
+    function isValidInvite(data) {
+      return data.keys().hasAll(['email', 'role', 'invitedByUid', 'invitedByName', 'createdAt'])
+        && data.keys().hasOnly(['email', 'role', 'note', 'invitedByUid', 'invitedByName', 'createdAt'])
+        && isValidEmailKey(data.email)
+        && isValidRole(data.role)
+        && isOptionalString(data, 'note', 300)
+        && data.invitedByUid is string && data.invitedByUid == request.auth.uid
+        && data.invitedByName is string && data.invitedByName.size() <= 120
+        && data.createdAt is timestamp;
     }
 
     function isValidWorkspaceMeta(data) {
@@ -91,7 +174,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'workspaceId', 'id', 'code', 'name', 'latitude', 'longitude',
           'colorKey', 'colorHex', 'description', 'managementUnit',
-          'updatedAt', 'updatedByUid', 'updatedByName', 'createdAt', 'serverUpdatedAt'
+          'updatedAt', 'createdByUid', 'createdByName',
+          'updatedByUid', 'updatedByName', 'revision',
+          'createdAt', 'serverUpdatedAt'
         ])
         && isSharedWorkspace(data.workspaceId)
         && isValidId(data.id)
@@ -104,8 +189,11 @@ service cloud.firestore {
         && data.description is string && data.description.size() <= 2000
         && data.managementUnit is string && data.managementUnit.size() <= 200
         && data.updatedAt is string && data.updatedAt.size() <= 64
+        && isOptionalString(data, 'createdByUid', 128)
+        && isOptionalString(data, 'createdByName', 120)
         && data.updatedByUid is string && data.updatedByUid == request.auth.uid
         && isOptionalString(data, 'updatedByName', 120)
+        && isOptionalNumber(data, 'revision')
         && data.createdAt is timestamp
         && data.serverUpdatedAt is timestamp
         && data.serverUpdatedAt == request.time;
@@ -121,7 +209,8 @@ service cloud.firestore {
           'workspaceId', 'id', 'code', 'name', 'colorHex', 'description',
           'officialLengthKm', 'startPoint', 'endPoint',
           'managementUnit', 'updatedAt', 'status', 'technicalSpecs',
-          'operationalSpecs', 'defects', 'updatedByUid', 'updatedByName',
+          'operationalSpecs', 'defects', 'createdByUid', 'createdByName',
+          'updatedByUid', 'updatedByName', 'revision',
           'createdAt', 'serverUpdatedAt'
         ])
         && isSharedWorkspace(data.workspaceId)
@@ -139,8 +228,11 @@ service cloud.firestore {
         && data.technicalSpecs is map && data.technicalSpecs.keys().size() <= 25
         && data.operationalSpecs is map && data.operationalSpecs.keys().size() <= 15
         && isValidDefectsList(data.defects)
+        && isOptionalString(data, 'createdByUid', 128)
+        && isOptionalString(data, 'createdByName', 120)
         && data.updatedByUid is string && data.updatedByUid == request.auth.uid
         && isOptionalString(data, 'updatedByName', 120)
+        && isOptionalNumber(data, 'revision')
         && data.createdAt is timestamp
         && data.serverUpdatedAt is timestamp
         && data.serverUpdatedAt == request.time;
@@ -157,7 +249,8 @@ service cloud.firestore {
           'workspaceId', 'id', 'code', 'name', 'routeId', 'order',
           'latitude', 'longitude', 'managementUnit', 'updatedAt', 'status',
           'technicalSpecs', 'operationalSpecs', 'defects',
-          'updatedByUid', 'updatedByName', 'createdAt', 'serverUpdatedAt'
+          'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
+          'revision', 'createdAt', 'serverUpdatedAt'
         ])
         && isSharedWorkspace(data.workspaceId)
         && isValidId(data.id)
@@ -173,8 +266,11 @@ service cloud.firestore {
         && data.technicalSpecs is map && data.technicalSpecs.keys().size() <= 20
         && data.operationalSpecs is map && data.operationalSpecs.keys().size() <= 15
         && isValidDefectsList(data.defects)
+        && isOptionalString(data, 'createdByUid', 128)
+        && isOptionalString(data, 'createdByName', 120)
         && data.updatedByUid is string && data.updatedByUid == request.auth.uid
         && isOptionalString(data, 'updatedByName', 120)
+        && isOptionalNumber(data, 'revision')
         && data.createdAt is timestamp
         && data.serverUpdatedAt is timestamp
         && data.serverUpdatedAt == request.time;
@@ -189,7 +285,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'workspaceId', 'id', 'targetKind', 'targetId', 'title', 'date',
           'inspector', 'content', 'description', 'findings', 'recommendation',
-          'report', 'updatedByUid', 'updatedByName', 'createdAt', 'serverUpdatedAt'
+          'report', 'createdByUid', 'createdByName',
+          'updatedByUid', 'updatedByName', 'revision',
+          'createdAt', 'serverUpdatedAt'
         ])
         && isSharedWorkspace(data.workspaceId)
         && isValidId(data.id)
@@ -203,8 +301,11 @@ service cloud.firestore {
         && data.findings is string && data.findings.size() <= 4000
         && data.recommendation is string && data.recommendation.size() <= 4000
         && (!('report' in data) || (data.report is map && data.report.keys().size() <= 25))
+        && isOptionalString(data, 'createdByUid', 128)
+        && isOptionalString(data, 'createdByName', 120)
         && data.updatedByUid is string && data.updatedByUid == request.auth.uid
         && isOptionalString(data, 'updatedByName', 120)
+        && isOptionalNumber(data, 'revision')
         && data.createdAt is timestamp
         && data.serverUpdatedAt is timestamp
         && data.serverUpdatedAt == request.time;
@@ -218,7 +319,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'workspaceId', 'id', 'ownerKind', 'ownerId', 'category',
-          'dataUrl', 'caption', 'capturedAt', 'fileName',
+          'dataUrl', 'storagePath', 'caption', 'capturedAt', 'fileName',
           'updatedByUid', 'updatedByName', 'createdAt', 'serverUpdatedAt'
         ])
         && isSharedWorkspace(data.workspaceId)
@@ -227,6 +328,7 @@ service cloud.firestore {
         && isValidId(data.ownerId)
         && data.category is string && data.category in ['actual', 'inspection']
         && data.dataUrl is string && data.dataUrl.size() >= 1 && data.dataUrl.size() <= 750000
+        && isOptionalString(data, 'storagePath', 500)
         && data.caption is string && data.caption.size() <= 500
         && data.capturedAt is string && data.capturedAt.size() <= 64
         && data.fileName is string && data.fileName.size() <= 240
@@ -237,16 +339,95 @@ service cloud.firestore {
         && data.serverUpdatedAt == request.time;
     }
 
-    // ---- Collection Rules ----
-    match /workspace/{workspaceId} {
-      allow get: if isVerifiedUser() && isValidId(workspaceId) && isSharedWorkspace(workspaceId);
-      allow list: if isVerifiedUser() && resource.data.workspaceId == 'ialy_500kv_shared';
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'actorUid', 'actorName', 'action',
+          'targetType', 'targetId', 'targetLabel', 'summary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'id', 'actorUid', 'actorName', 'action',
+          'targetType', 'targetId', 'targetLabel', 'summary', 'createdAt'
+        ])
+        && isSharedWorkspace(data.workspaceId)
+        && isValidId(data.id)
+        && data.actorUid is string && data.actorUid == request.auth.uid
+        && data.actorName is string && data.actorName.size() <= 120
+        && data.action in ['create', 'update', 'delete', 'upload', 'migrate', 'role_change', 'restore']
+        && data.targetType in ['facility', 'route', 'tower', 'inspection', 'photo', 'user', 'workspace']
+        && isValidId(data.targetId)
+        && data.targetLabel is string && data.targetLabel.size() <= 240
+        && data.summary is string && data.summary.size() <= 400
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    // ---- RBAC & User Management ----
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin() && resource.data.uid is string;
       allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserAccount(incoming())
+        && incoming().uid == userId
+        && incoming().email.lower() == request.auth.token.email.lower()
+        && incoming().createdAt == request.time
+        && (
+          (isRootAdmin() && incoming().role == 'admin' && incoming().status == 'active')
+          || (
+            exists(/databases/$(database)/documents/invites/$(request.auth.token.email.lower()))
+            && incoming().role == get(/databases/$(database)/documents/invites/$(request.auth.token.email.lower())).data.role
+            && incoming().status == 'active'
+          )
+          || (incoming().role == 'viewer' && incoming().status == 'pending')
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserAccount(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || (
+            request.auth.uid == userId
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt', 'lastLoginAt'])
+          )
+        );
+      allow delete: if isAdmin() && userId != request.auth.uid;
+    }
+
+    match /invites/{emailKey} {
+      allow get: if isVerifiedUser() && isValidEmailKey(emailKey) && (
+        isAdmin() || request.auth.token.email.lower() == emailKey.lower()
+      );
+      allow list: if isAdmin() && resource.data.email is string;
+      allow create: if isAdmin()
+        && isValidEmailKey(emailKey)
+        && isValidInvite(incoming())
+        && incoming().email.lower() == emailKey.lower()
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidEmailKey(emailKey)
+        && isValidInvite(incoming())
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'note', 'invitedByUid', 'invitedByName']);
+      allow delete: if isAdmin() && isValidEmailKey(emailKey);
+    }
+
+    // ---- Shared Operational Data ----
+    match /workspace/{workspaceId} {
+      allow get: if isActiveMember() && isValidId(workspaceId) && isSharedWorkspace(workspaceId);
+      allow list: if isActiveMember() && resource.data.workspaceId == 'ialy_500kv_shared';
+      allow create: if isEditorOrAdmin()
         && isValidId(workspaceId)
         && isSharedWorkspace(workspaceId)
         && isValidWorkspaceMeta(incoming())
         && incoming().createdAt == request.time;
-      allow update: if isVerifiedUser()
+      allow update: if isEditorOrAdmin()
         && isValidId(workspaceId)
         && isSharedWorkspace(workspaceId)
         && isValidWorkspaceMeta(incoming())
@@ -259,14 +440,14 @@ service cloud.firestore {
     }
 
     match /facilities/{facilityId} {
-      allow get: if isVerifiedUser() && isValidId(facilityId);
-      allow list: if isVerifiedUser() && resource.data.workspaceId == 'ialy_500kv_shared';
-      allow create: if isVerifiedUser()
+      allow get: if isActiveMember() && isValidId(facilityId);
+      allow list: if isActiveMember() && resource.data.workspaceId == 'ialy_500kv_shared';
+      allow create: if isEditorOrAdmin()
         && isValidId(facilityId)
         && isValidFacility(incoming())
         && incoming().id == facilityId
         && incoming().createdAt == request.time;
-      allow update: if isVerifiedUser()
+      allow update: if isEditorOrAdmin()
         && isValidId(facilityId)
         && isValidFacility(incoming())
         && incoming().id == existing().id
@@ -277,21 +458,21 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly([
             'code', 'name', 'latitude', 'longitude', 'colorKey', 'colorHex',
             'description', 'managementUnit', 'updatedAt', 'updatedByUid',
-            'updatedByName', 'serverUpdatedAt'
+            'updatedByName', 'revision', 'serverUpdatedAt'
           ])
         );
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() && isValidId(facilityId);
     }
 
     match /routes/{routeId} {
-      allow get: if isVerifiedUser() && isValidId(routeId);
-      allow list: if isVerifiedUser() && resource.data.workspaceId == 'ialy_500kv_shared';
-      allow create: if isVerifiedUser()
+      allow get: if isActiveMember() && isValidId(routeId);
+      allow list: if isActiveMember() && resource.data.workspaceId == 'ialy_500kv_shared';
+      allow create: if isEditorOrAdmin()
         && isValidId(routeId)
         && isValidRoute(incoming())
         && incoming().id == routeId
         && incoming().createdAt == request.time;
-      allow update: if isVerifiedUser()
+      allow update: if isEditorOrAdmin()
         && isValidId(routeId)
         && isValidRoute(incoming())
         && incoming().id == existing().id
@@ -303,21 +484,21 @@ service cloud.firestore {
             'code', 'name', 'colorHex', 'description', 'officialLengthKm',
             'startPoint', 'endPoint', 'managementUnit', 'updatedAt', 'status',
             'technicalSpecs', 'operationalSpecs', 'defects', 'updatedByUid',
-            'updatedByName', 'serverUpdatedAt'
+            'updatedByName', 'revision', 'serverUpdatedAt'
           ])
         );
-      allow delete: if isVerifiedUser() && isValidId(routeId);
+      allow delete: if isAdmin() && isValidId(routeId);
     }
 
     match /towers/{towerId} {
-      allow get: if isVerifiedUser() && isValidId(towerId);
-      allow list: if isVerifiedUser() && resource.data.workspaceId == 'ialy_500kv_shared';
-      allow create: if isVerifiedUser()
+      allow get: if isActiveMember() && isValidId(towerId);
+      allow list: if isActiveMember() && resource.data.workspaceId == 'ialy_500kv_shared';
+      allow create: if isEditorOrAdmin()
         && isValidId(towerId)
         && isValidTower(incoming())
         && incoming().id == towerId
         && incoming().createdAt == request.time;
-      allow update: if isVerifiedUser()
+      allow update: if isEditorOrAdmin()
         && isValidId(towerId)
         && isValidTower(incoming())
         && incoming().id == existing().id
@@ -329,21 +510,21 @@ service cloud.firestore {
             'code', 'name', 'routeId', 'order', 'latitude', 'longitude',
             'managementUnit', 'updatedAt', 'status', 'technicalSpecs',
             'operationalSpecs', 'defects', 'updatedByUid', 'updatedByName',
-            'serverUpdatedAt'
+            'revision', 'serverUpdatedAt'
           ])
         );
-      allow delete: if isVerifiedUser() && isValidId(towerId);
+      allow delete: if isAdmin() && isValidId(towerId);
     }
 
     match /inspections/{inspectionId} {
-      allow get: if isVerifiedUser() && isValidId(inspectionId);
-      allow list: if isVerifiedUser() && resource.data.workspaceId == 'ialy_500kv_shared';
-      allow create: if isVerifiedUser()
+      allow get: if isActiveMember() && isValidId(inspectionId);
+      allow list: if isActiveMember() && resource.data.workspaceId == 'ialy_500kv_shared';
+      allow create: if isEditorOrAdmin()
         && isValidId(inspectionId)
         && isValidInspection(incoming())
         && incoming().id == inspectionId
         && incoming().createdAt == request.time;
-      allow update: if isVerifiedUser()
+      allow update: if isEditorOrAdmin()
         && isValidId(inspectionId)
         && isValidInspection(incoming())
         && incoming().id == existing().id
@@ -354,21 +535,21 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly([
             'targetKind', 'targetId', 'title', 'date', 'inspector', 'content',
             'description', 'findings', 'recommendation', 'report',
-            'updatedByUid', 'updatedByName', 'serverUpdatedAt'
+            'updatedByUid', 'updatedByName', 'revision', 'serverUpdatedAt'
           ])
         );
-      allow delete: if isVerifiedUser() && isValidId(inspectionId);
+      allow delete: if isEditorOrAdmin() && isValidId(inspectionId);
     }
 
     match /photos/{photoId} {
-      allow get: if isVerifiedUser() && isValidId(photoId);
-      allow list: if isVerifiedUser() && resource.data.workspaceId == 'ialy_500kv_shared';
-      allow create: if isVerifiedUser()
+      allow get: if isActiveMember() && isValidId(photoId);
+      allow list: if isActiveMember() && resource.data.workspaceId == 'ialy_500kv_shared';
+      allow create: if isEditorOrAdmin()
         && isValidId(photoId)
         && isValidPhoto(incoming())
         && incoming().id == photoId
         && incoming().createdAt == request.time;
-      allow update: if isVerifiedUser()
+      allow update: if isEditorOrAdmin()
         && isValidId(photoId)
         && isValidPhoto(incoming())
         && incoming().id == existing().id
@@ -379,11 +560,22 @@ service cloud.firestore {
         && (
           isAdmin() ||
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'caption', 'capturedAt', 'fileName', 'dataUrl',
+            'caption', 'capturedAt', 'fileName', 'dataUrl', 'storagePath',
             'updatedByUid', 'updatedByName', 'serverUpdatedAt'
           ])
         );
-      allow delete: if isVerifiedUser() && isValidId(photoId);
+      allow delete: if isEditorOrAdmin() && isValidId(photoId);
+    }
+
+    // ---- Immutable Audit Log ----
+    match /audit_logs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin() && resource.data.workspaceId == 'ialy_500kv_shared';
+      allow create: if isActiveMember()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().id == logId;
+      allow update, delete: if false;
     }
   }
 }

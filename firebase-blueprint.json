@@ -1,5 +1,38 @@
 {
   "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "User account role and approval status for RBAC.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "editor", "viewer"] },
+        "status": { "type": "string", "enum": ["active", "pending", "revoked"] },
+        "note": { "type": "string", "maxLength": 300 },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "approvedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "lastLoginAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "UserInvite": {
+      "title": "UserInvite",
+      "description": "Pre-authorized user email invitation created by an Admin.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "role": { "type": "string", "enum": ["admin", "editor", "viewer"] },
+        "note": { "type": "string", "maxLength": 300 },
+        "invitedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "invitedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "invitedByUid", "invitedByName", "createdAt"]
+    },
     "WorkspaceMeta": {
       "title": "WorkspaceMeta",
       "description": "Metadata tracking initialization and latest collaborative edit activity for the shared IALY 500 kV GIS workspace.",
@@ -32,8 +65,11 @@
         "description": { "type": "string", "maxLength": 2000 },
         "managementUnit": { "type": "string", "maxLength": 200 },
         "updatedAt": { "type": "string", "maxLength": 64 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
         "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "updatedByName": { "type": "string", "maxLength": 120 },
+        "revision": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "serverUpdatedAt": { "type": "string", "format": "date-time" }
       },
@@ -41,7 +77,7 @@
     },
     "PowerLineRoute": {
       "title": "PowerLineRoute",
-      "description": "A 500 kV power line route profile (without embedded base64 photos or unbounded inspections).",
+      "description": "A 500 kV power line route profile with author, revision, and timestamp tracking.",
       "type": "object",
       "properties": {
         "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -59,8 +95,11 @@
         "technicalSpecs": { "type": "object" },
         "operationalSpecs": { "type": "object" },
         "defects": { "type": "array", "description": "Bounded array of up to 50 defect records." },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
         "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "updatedByName": { "type": "string", "maxLength": 120 },
+        "revision": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "serverUpdatedAt": { "type": "string", "format": "date-time" }
       },
@@ -68,7 +107,7 @@
     },
     "Tower": {
       "title": "Tower",
-      "description": "A 500 kV transmission tower profile (without embedded base64 photos or unbounded inspections).",
+      "description": "A 500 kV transmission tower profile with author, revision, and timestamp tracking.",
       "type": "object",
       "properties": {
         "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -85,8 +124,11 @@
         "technicalSpecs": { "type": "object" },
         "operationalSpecs": { "type": "object" },
         "defects": { "type": "array", "description": "Bounded array of up to 50 defect records." },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
         "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "updatedByName": { "type": "string", "maxLength": 120 },
+        "revision": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "serverUpdatedAt": { "type": "string", "format": "date-time" }
       },
@@ -109,8 +151,11 @@
         "findings": { "type": "string", "maxLength": 4000 },
         "recommendation": { "type": "string", "maxLength": 4000 },
         "report": { "type": "object" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
         "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "updatedByName": { "type": "string", "maxLength": 120 },
+        "revision": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "serverUpdatedAt": { "type": "string", "format": "date-time" }
       },
@@ -118,7 +163,7 @@
     },
     "PhotoAsset": {
       "title": "PhotoAsset",
-      "description": "A compressed JPEG image attached to a tower, route, or inspection batch.",
+      "description": "Image metadata and Firebase Storage reference (or compressed fallback) attached to a tower, route, or inspection batch.",
       "type": "object",
       "properties": {
         "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -127,6 +172,7 @@
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "category": { "type": "string", "enum": ["actual", "inspection"] },
         "dataUrl": { "type": "string", "minLength": 1, "maxLength": 750000 },
+        "storagePath": { "type": "string", "maxLength": 500 },
         "caption": { "type": "string", "maxLength": 500 },
         "capturedAt": { "type": "string", "maxLength": 64 },
         "fileName": { "type": "string", "maxLength": 240 },
@@ -136,9 +182,35 @@
         "serverUpdatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["workspaceId", "id", "ownerKind", "ownerId", "category", "dataUrl", "caption", "capturedAt", "fileName", "updatedByUid", "createdAt", "serverUpdatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable activity audit log tracking user edits, uploads, migrations, and access changes.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "enum": ["create", "update", "delete", "upload", "migrate", "role_change", "restore"] },
+        "targetType": { "type": "string", "enum": ["facility", "route", "tower", "inspection", "photo", "user", "workspace"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetLabel": { "type": "string", "maxLength": 240 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "id", "actorUid", "actorName", "action", "targetType", "targetId", "targetLabel", "summary", "createdAt"]
     }
   },
   "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "User profiles storing RBAC role and access approval status."
+    },
+    "/invites/{emailKey}": {
+      "schema": { "$ref": "#/entities/UserInvite" },
+      "description": "Pre-authorized user invitations managed by admins."
+    },
     "/workspace/{workspaceId}": {
       "schema": { "$ref": "#/entities/WorkspaceMeta" },
       "description": "Singleton workspace initialization and recent activity record."
@@ -161,7 +233,11 @@
     },
     "/photos/{photoId}": {
       "schema": { "$ref": "#/entities/PhotoAsset" },
-      "description": "Compressed image assets stored individually under Firestore 1 MB document limits."
+      "description": "Photo metadata & Firebase Storage URLs (or compressed fallback)."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable activity audit log for admin review."
     }
   }
 }

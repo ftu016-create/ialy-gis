@@ -39,6 +39,8 @@ interface RightDetailPanelProps {
   activeTab: TowerDetailTab;
   activeRouteTab?: RouteDetailTab;
   startEditMode: boolean;
+  canEdit?: boolean;
+  canDeleteInfra?: boolean;
   onChangeTab: (tab: TowerDetailTab) => void;
   onChangeRouteTab?: (tab: RouteDetailTab) => void;
   onClose: () => void;
@@ -63,6 +65,8 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
   activeTab,
   activeRouteTab = 'basic',
   startEditMode,
+  canEdit = true,
+  canDeleteInfra = true,
   onChangeTab,
   onChangeRouteTab,
   onClose,
@@ -158,7 +162,9 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
         routes={routes}
         towers={towers}
         activeTab={activeRouteTab}
-        startEditMode={startEditMode}
+        startEditMode={canEdit && startEditMode}
+        canEdit={canEdit}
+        canDeleteInfra={canDeleteInfra}
         readImageFile={readImageFileAsDataUrl}
         onChangeTab={(tab) => onChangeRouteTab?.(tab)}
         onClose={onClose}
@@ -212,14 +218,16 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
               Định vị trên bản đồ
             </button>
 
-            <button
-              type="button"
-              onClick={() => setIsEditingFacility((v) => !v)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium cursor-pointer"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              {isEditingFacility ? 'Hủy sửa' : 'Chỉnh sửa'}
-            </button>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => setIsEditingFacility((v) => !v)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium cursor-pointer"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                {isEditingFacility ? 'Hủy sửa' : 'Chỉnh sửa'}
+              </button>
+            )}
           </div>
 
           <div className="space-y-3 text-xs">
@@ -306,7 +314,7 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
               />
             </div>
 
-            {isEditingFacility && (
+            {canEdit && isEditingFacility && (
               <button
                 type="button"
                 onClick={() => {
@@ -377,6 +385,14 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
             <span>Hồ sơ {displayTowerLabel}</span>
           </h2>
           <div className="text-[11px] text-sky-400 mt-0.5">{towerDraft.status}</div>
+          {(towerDraft.updatedByName || towerDraft.updatedAtServer) && (
+            <div className="text-[10px] text-slate-500 mt-0.5 truncate">
+              Cập nhật: {towerDraft.updatedByName || 'Thành viên'}
+              {towerDraft.updatedAtServer
+                ? ` · ${new Date(towerDraft.updatedAtServer).toLocaleString('vi-VN')}`
+                : ''}
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-1 shrink-0">
           {hasCoords && (
@@ -435,14 +451,16 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
           <div className="space-y-3 text-xs">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-200">Thông tin cơ bản</span>
-              <button
-                type="button"
-                onClick={() => setIsEditingBasic((v) => !v)}
-                className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
-              >
-                <Edit3 className="w-3 h-3" />
-                {isEditingBasic ? 'Đóng sửa' : 'Chỉnh sửa'}
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditingBasic((v) => !v)}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                >
+                  <Edit3 className="w-3 h-3" />
+                  {isEditingBasic ? 'Đóng sửa' : 'Chỉnh sửa'}
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
@@ -541,7 +559,7 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
               </div>
             </div>
 
-            {isEditingBasic && (
+            {canEdit && isEditingBasic && (
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -567,40 +585,42 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
               </div>
             )}
 
-            <div className="pt-4 border-t border-slate-800/80">
-              {!confirmDelete ? (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(true)}
-                  className="flex items-center gap-1.5 text-xs text-red-400 hover:text-red-300 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Xóa hồ sơ trụ này
-                </button>
-              ) : (
-                <div className="p-3 rounded-lg bg-red-950/50 border border-red-700/60 space-y-2">
-                  <div className="text-xs text-red-200">
-                    Xác nhận xóa vĩnh viễn hồ sơ trụ <strong>{towerDraft.code}</strong>?
+            {canDeleteInfra && (
+              <div className="pt-4 border-t border-slate-800/80">
+                {!confirmDelete ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(true)}
+                    className="flex items-center gap-1.5 text-xs text-red-400 hover:text-red-300 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Xóa hồ sơ trụ này
+                  </button>
+                ) : (
+                  <div className="p-3 rounded-lg bg-red-950/50 border border-red-700/60 space-y-2">
+                    <div className="text-xs text-red-200">
+                      Xác nhận xóa vĩnh viễn hồ sơ trụ <strong>{towerDraft.code}</strong>?
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onDeleteTower(towerDraft)}
+                        className="px-3 py-1.5 rounded bg-red-600 hover:bg-red-500 text-white text-xs font-medium cursor-pointer"
+                      >
+                        Xác nhận xóa
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(false)}
+                        className="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs cursor-pointer"
+                      >
+                        Hủy
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onDeleteTower(towerDraft)}
-                      className="px-3 py-1.5 rounded bg-red-600 hover:bg-red-500 text-white text-xs font-medium cursor-pointer"
-                    >
-                      Xác nhận xóa
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDelete(false)}
-                      className="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs cursor-pointer"
-                    >
-                      Hủy
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -609,14 +629,16 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
           <div className="space-y-3 text-xs">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-slate-200">Thông số kỹ thuật</span>
-              <button
-                type="button"
-                onClick={() => setIsEditingTech((v) => !v)}
-                className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
-              >
-                <Edit3 className="w-3 h-3" />
-                {isEditingTech ? 'Đóng sửa' : 'Nhập / Chỉnh sửa'}
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditingTech((v) => !v)}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                >
+                  <Edit3 className="w-3 h-3" />
+                  {isEditingTech ? 'Đóng sửa' : 'Nhập / Chỉnh sửa'}
+                </button>
+              )}
             </div>
 
             {(
@@ -707,14 +729,16 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
           <div className="space-y-3 text-xs">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-slate-200">Thông số vận hành</span>
-              <button
-                type="button"
-                onClick={() => setIsEditingOps((v) => !v)}
-                className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
-              >
-                <Edit3 className="w-3 h-3" />
-                {isEditingOps ? 'Đóng sửa' : 'Nhập / Chỉnh sửa'}
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditingOps((v) => !v)}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                >
+                  <Edit3 className="w-3 h-3" />
+                  {isEditingOps ? 'Đóng sửa' : 'Nhập / Chỉnh sửa'}
+                </button>
+              )}
             </div>
 
             <div>
@@ -829,6 +853,7 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
           <ActualImagesSection
             title={`Hình ảnh thực tế ${displayTowerLabel}`}
             images={towerDraft.images}
+            canEdit={canEdit}
             readImageFile={readImageFileAsDataUrl}
             onSaveImages={(nextImages, msg) =>
               handleSaveTower({ ...towerDraft, images: nextImages }, msg)
@@ -844,17 +869,19 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
               <span className="font-semibold text-slate-200">
                 Lưu ý và tồn tại ({towerDraft.defects.length})
               </span>
-              <button
-                type="button"
-                onClick={() => setShowAddDefect((v) => !v)}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-medium cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Ghi nhận tồn tại
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => setShowAddDefect((v) => !v)}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-medium cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Ghi nhận tồn tại
+                </button>
+              )}
             </div>
 
-            {showAddDefect && (
+            {canEdit && showAddDefect && (
               <div className="p-3 rounded-lg bg-[#0F1B2E] border border-slate-700 space-y-2.5">
                 <div>
                   <label className="block text-[11px] text-slate-400 mb-1">Nội dung tồn tại</label>
@@ -976,21 +1003,23 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
                           {def.severity}
                         </strong>
                       </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleSaveTower(
-                            {
-                              ...towerDraft,
-                              defects: towerDraft.defects.filter((d) => d.id !== def.id),
-                            },
-                            'Đã xóa mục tồn tại.',
-                          )
-                        }
-                        className="text-red-400 hover:text-red-300 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSaveTower(
+                              {
+                                ...towerDraft,
+                                defects: towerDraft.defects.filter((d) => d.id !== def.id),
+                              },
+                              'Đã xóa mục tồn tại.',
+                            )
+                          }
+                          className="text-red-400 hover:text-red-300 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                     <div className="text-slate-100">{def.description}</div>
                     {def.remedy && (
@@ -999,6 +1028,7 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
                     <div className="flex items-center justify-between pt-1 border-t border-slate-800/80">
                       <span className="text-slate-400">Khắc phục:</span>
                       <select
+                        disabled={!canEdit}
                         value={def.resolutionStatus}
                         onChange={(e) => {
                           const nextStatus = e.target.value as DefectResolutionStatus;
@@ -1014,7 +1044,7 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
                             'Đã cập nhật trạng thái khắc phục.',
                           );
                         }}
-                        className="px-2 py-1 rounded bg-[#0A1322] border border-slate-700 text-slate-100 text-[11px]"
+                        className="px-2 py-1 rounded bg-[#0A1322] border border-slate-700 text-slate-100 text-[11px] disabled:opacity-75"
                       >
                         <option value="Chưa xử lý">Chưa xử lý</option>
                         <option value="Đang xử lý">Đang xử lý</option>
@@ -1045,104 +1075,108 @@ export const RightDetailPanel: React.FC<RightDetailPanelProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-slate-400 mb-1">Nhập Vĩ độ mới</label>
-                <input
-                  type="text"
-                  value={latInput}
-                  onChange={(e) => setLatInput(e.target.value)}
-                  placeholder="VD: 14.2089123"
-                  className="w-full px-2.5 py-2 rounded-lg bg-[#0F1B2E] border border-slate-700 text-slate-100 font-mono-tabular"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-400 mb-1">Nhập Kinh độ mới</label>
-                <input
-                  type="text"
-                  value={lonInput}
-                  onChange={(e) => setLonInput(e.target.value)}
-                  placeholder="VD: 107.8081234"
-                  className="w-full px-2.5 py-2 rounded-lg bg-[#0F1B2E] border border-slate-700 text-slate-100 font-mono-tabular"
-                />
-              </div>
-            </div>
+            {canEdit && (
+              <>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-slate-400 mb-1">Nhập Vĩ độ mới</label>
+                    <input
+                      type="text"
+                      value={latInput}
+                      onChange={(e) => setLatInput(e.target.value)}
+                      placeholder="VD: 14.2089123"
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#0F1B2E] border border-slate-700 text-slate-100 font-mono-tabular"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">Nhập Kinh độ mới</label>
+                    <input
+                      type="text"
+                      value={lonInput}
+                      onChange={(e) => setLonInput(e.target.value)}
+                      placeholder="VD: 107.8081234"
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#0F1B2E] border border-slate-700 text-slate-100 font-mono-tabular"
+                    />
+                  </div>
+                </div>
 
-            {coordError && (
-              <div className="text-red-400 text-xs">{coordError}</div>
+                {coordError && (
+                  <div className="text-red-400 text-xs">{coordError}</div>
+                )}
+
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const lat = Number(latInput.trim());
+                      const lon = Number(lonInput.trim());
+                      if (
+                        latInput.trim() === '' ||
+                        lonInput.trim() === '' ||
+                        !Number.isFinite(lat) ||
+                        !Number.isFinite(lon) ||
+                        lat < -90 ||
+                        lat > 90 ||
+                        lon < -180 ||
+                        lon > 180
+                      ) {
+                        setCoordError('Vui lòng nhập Vĩ độ (-90..90) và Kinh độ (-180..180) hợp lệ.');
+                        return;
+                      }
+                      setCoordError(null);
+                      const nextStatus: TowerStatus =
+                        towerDraft.status === 'Chưa cập nhật tọa độ'
+                          ? 'Đang cập nhật hồ sơ'
+                          : towerDraft.status;
+                      handleSaveTower(
+                        {
+                          ...towerDraft,
+                          latitude: lat,
+                          longitude: lon,
+                          status: nextStatus,
+                        },
+                        'Đã cập nhật tọa độ trụ.',
+                      );
+                    }}
+                    className="w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium cursor-pointer"
+                  >
+                    <Save className="w-4 h-4" />
+                    Cập nhật tọa độ
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onStartPickCoord(towerDraft)}
+                    className="w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-sky-300 font-medium cursor-pointer"
+                  >
+                    <Crosshair className="w-4 h-4" />
+                    Chọn vị trí trực tiếp trên bản đồ
+                  </button>
+
+                  {hasCoords && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLatInput('');
+                        setLonInput('');
+                        handleSaveTower(
+                          {
+                            ...towerDraft,
+                            latitude: null,
+                            longitude: null,
+                            status: 'Chưa cập nhật tọa độ',
+                          },
+                          'Đã gỡ tọa độ trụ.',
+                        );
+                      }}
+                      className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer"
+                    >
+                      Đặt về trạng thái chưa có tọa độ
+                    </button>
+                  )}
+                </div>
+              </>
             )}
-
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const lat = Number(latInput.trim());
-                  const lon = Number(lonInput.trim());
-                  if (
-                    latInput.trim() === '' ||
-                    lonInput.trim() === '' ||
-                    !Number.isFinite(lat) ||
-                    !Number.isFinite(lon) ||
-                    lat < -90 ||
-                    lat > 90 ||
-                    lon < -180 ||
-                    lon > 180
-                  ) {
-                    setCoordError('Vui lòng nhập Vĩ độ (-90..90) và Kinh độ (-180..180) hợp lệ.');
-                    return;
-                  }
-                  setCoordError(null);
-                  const nextStatus: TowerStatus =
-                    towerDraft.status === 'Chưa cập nhật tọa độ'
-                      ? 'Đang cập nhật hồ sơ'
-                      : towerDraft.status;
-                  handleSaveTower(
-                    {
-                      ...towerDraft,
-                      latitude: lat,
-                      longitude: lon,
-                      status: nextStatus,
-                    },
-                    'Đã cập nhật tọa độ trụ.',
-                  );
-                }}
-                className="w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium cursor-pointer"
-              >
-                <Save className="w-4 h-4" />
-                Cập nhật tọa độ
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onStartPickCoord(towerDraft)}
-                className="w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-sky-300 font-medium cursor-pointer"
-              >
-                <Crosshair className="w-4 h-4" />
-                Chọn vị trí trực tiếp trên bản đồ
-              </button>
-
-              {hasCoords && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLatInput('');
-                    setLonInput('');
-                    handleSaveTower(
-                      {
-                        ...towerDraft,
-                        latitude: null,
-                        longitude: null,
-                        status: 'Chưa cập nhật tọa độ',
-                      },
-                      'Đã gỡ tọa độ trụ.',
-                    );
-                  }}
-                  className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer"
-                >
-                  Đặt về trạng thái chưa có tọa độ
-                </button>
-              )}
-            </div>
           </div>
         )}
       </div>
