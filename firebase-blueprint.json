@@ -200,6 +200,51 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["workspaceId", "id", "actorUid", "actorName", "action", "targetType", "targetId", "targetLabel", "summary", "createdAt"]
+    },
+    "AlertRuleConfig": {
+      "title": "AlertRuleConfig",
+      "description": "Configurable inspection anomaly keywords, severities, and contextual Vietnamese NLP rule phrases managed by Admin.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "keywords": { "type": "array", "description": "Bounded list of up to 200 keyword rules." },
+        "negationPhrases": { "type": "array" },
+        "riskPhrases": { "type": "array" },
+        "preventionPhrases": { "type": "array" },
+        "remediationPhrases": { "type": "array" },
+        "verificationPhrases": { "type": "array" },
+        "objectPatterns": { "type": "array" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "id", "keywords", "negationPhrases", "riskPhrases", "preventionPhrases", "remediationPhrases", "verificationPhrases", "objectPatterns", "updatedByUid", "createdAt", "serverUpdatedAt"]
+    },
+    "AlertHandlingState": {
+      "title": "AlertHandlingState",
+      "description": "Alert triage, status tracking, and append-only handling history stored separately from original InspectionBatch documents.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inspectionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetKind": { "type": "string", "enum": ["route", "tower"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "anomalyKey": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "keyword": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "enum": ["actual_defect", "risk_watch", "resolved", "needs_verification"] },
+        "excerpt": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["pending", "in_progress", "resolved", "verified_ok"] },
+        "note": { "type": "string", "maxLength": 1000 },
+        "history": { "type": "array", "description": "Bounded history of up to 40 status updates." },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "id", "inspectionId", "targetKind", "targetId", "anomalyKey", "keyword", "category", "excerpt", "status", "note", "history", "updatedByUid", "createdAt", "serverUpdatedAt"]
     }
   },
   "firestore": {
@@ -238,6 +283,14 @@
     "/audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Immutable activity audit log for admin review."
+    },
+    "/alert_configs/{configId}": {
+      "schema": { "$ref": "#/entities/AlertRuleConfig" },
+      "description": "Admin-managed inspection anomaly keyword & rule settings."
+    },
+    "/alert_states/{stateId}": {
+      "schema": { "$ref": "#/entities/AlertHandlingState" },
+      "description": "Separate alert handling status and resolution history per inspection anomaly."
     }
   }
 }

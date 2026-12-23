@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Cloud, Loader2, Lock, LogOut, ShieldAlert } from 'lucide-react';
 import { createInitialDataset } from './data/initialData';
 import {
+  AlertHandlingState,
+  AlertRuleConfig,
   AppUserProfile,
   Facility,
   GisDataset,
@@ -15,9 +17,13 @@ import {
 import { User } from 'firebase/auth';
 import {
   loadDataset,
+  loadLocalAlertConfig,
+  loadLocalAlertStates,
   migrateDatasetIfNeeded,
   resetDatasetToInitial,
   saveDataset,
+  saveLocalAlertConfig,
+  saveLocalAlertStates,
 } from './utils/storage';
 import {
   clearCachedToken,
@@ -33,9 +39,12 @@ import {
   normalizeEmailKey,
   pushFullDatasetToCloud,
   ROOT_ADMIN_EMAIL,
+  saveAlertConfigToCloud,
+  subscribeToAlertConfigAndStates,
   subscribeToPendingUsersCount,
   subscribeToSharedWorkspace,
   syncDatasetDeltaToCloud,
+  upsertAlertHandlingStateToCloud,
   writeAuditLog,
 } from './utils/firestoreSync';
 import {
@@ -81,6 +90,12 @@ function AppContent() {
   }>({ open: false, initialTarget: null });
   const [backupModalOpen, setBackupModalOpen] = useState(false);
   const [cloudModalOpen, setCloudModalOpen] = useState(false);
+
+  // Contextual Inspection Anomaly Alert Config & Handling History (separate from GisDataset)
+  const [alertConfig, setAlertConfig] = useState<AlertRuleConfig>(() => loadLocalAlertConfig());
+  const [alertStates, setAlertStates] = useState<Record<string, AlertHandlingState>>(() =>
+    loadLocalAlertStates(),
+  );
 
   // Auth & Real-time Cloud Sync state
   const [cloudUser, setCloudUser] = useState<User | null>(null);
@@ -433,6 +448,59 @@ function AppContent() {
       unsubscribe();
     };
   }, [canSubscribeWorkspace, cloudUserId, isOnline, applyCloudSnapshot]);
+
+  // Real-time subscription for configurable alert rules & separate alert handling history
+  useEffect(() => {
+    if (!canSubscribeWorkspace || !cloudUserId) return;
+    const unsubscribe = subscribeToAlertConfigAndStates(
+      (nextConfig) => {
+        setAlertConfig(nextConfig);
+        saveLocalAlertConfig(nextConfig);
+      },
+      (nextStates) => {
+        setAlertStates(nextStates);
+        saveLocalAlertStates(nextStates);
+      },
+    );
+    return () => unsubscribe();
+  }, [canSubscribeWorkspace, cloudUserId]);
+
+  const handleSaveAlertConfig = useCallback(
+    (nextConfig: AlertRuleConfig) => {
+      if (isSignedIn && !isAdmin) {
+        showToast('Chỉ Quản trị viên (Admin) mới được sửa bộ từ khóa cảnh báo.');
+        return;
+      }
+      setAlertConfig(nextConfig);
+      saveLocalAlertConfig(nextConfig);
+      if (cloudUser && cloudUser.emailVerified && isAdmin) {
+        void saveAlertConfigToCloud(nextConfig, cloudUser).catch(() => {
+          showToast('Không thể đồng bộ cấu hình cảnh báo lên đám mây.');
+        });
+      }
+    },
+    [isSignedIn, isAdmin, cloudUser, showToast],
+  );
+
+  const handleUpdateAlertState = useCallback(
+    (nextState: AlertHandlingState) => {
+      if (isSignedIn && !canEdit) {
+        showToast('Tài khoản Chỉ xem không thể cập nhật trạng thái xử lý cảnh báo.');
+        return;
+      }
+      setAlertStates((prev) => {
+        const updated = { ...prev, [nextState.id]: nextState };
+        saveLocalAlertStates(updated);
+        return updated;
+      });
+      if (cloudUser && cloudUser.emailVerified && isAccountActive) {
+        void upsertAlertHandlingStateToCloud(nextState, cloudUser).catch(() => {
+          showToast('Không thể đồng bộ trạng thái xử lý cảnh báo lên đám mây.');
+        });
+      }
+    },
+    [isSignedIn, canEdit, cloudUser, isAccountActive, showToast],
+  );
 
   // Persist dataset changes to IndexedDB AND enqueue real-time Firestore delta sync
   const persistDataset = useCallback(
@@ -1443,6 +1511,17 @@ function AppContent() {
           dataset={dataset}
           initialTarget={inspectionModalState.initialTarget}
           canEdit={canEdit}
+          isAdmin={!isSignedIn || isAdmin}
+          currentUserName={
+            cloudUser?.displayName ||
+            userProfile?.displayName ||
+            cloudUser?.email?.split('@')[0] ||
+            'Thành viên'
+          }
+          alertConfig={alertConfig}
+          alertStates={alertStates}
+          onSaveAlertConfig={handleSaveAlertConfig}
+          onUpdateAlertState={handleUpdateAlertState}
           onClose={() =>
             setInspectionModalState({ open: false, initialTarget: null })
           }

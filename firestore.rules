@@ -361,10 +361,69 @@ service cloud.firestore {
         && data.createdAt == request.time;
     }
 
+    function isValidAlertConfig(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'keywords', 'negationPhrases', 'riskPhrases',
+          'preventionPhrases', 'remediationPhrases', 'verificationPhrases',
+          'objectPatterns', 'updatedByUid', 'createdAt', 'serverUpdatedAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'id', 'keywords', 'negationPhrases', 'riskPhrases',
+          'preventionPhrases', 'remediationPhrases', 'verificationPhrases',
+          'objectPatterns', 'updatedByUid', 'updatedByName', 'createdAt', 'serverUpdatedAt'
+        ])
+        && isSharedWorkspace(data.workspaceId)
+        && isValidId(data.id)
+        && data.keywords is list && data.keywords.size() <= 200
+        && (data.keywords.size() == 0 || data.keywords[0] is map)
+        && data.negationPhrases is list && data.negationPhrases.size() <= 100
+        && data.riskPhrases is list && data.riskPhrases.size() <= 100
+        && data.preventionPhrases is list && data.preventionPhrases.size() <= 100
+        && data.remediationPhrases is list && data.remediationPhrases.size() <= 100
+        && data.verificationPhrases is list && data.verificationPhrases.size() <= 100
+        && data.objectPatterns is list && data.objectPatterns.size() <= 150
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && isOptionalString(data, 'updatedByName', 120)
+        && data.createdAt is timestamp
+        && data.serverUpdatedAt is timestamp
+        && data.serverUpdatedAt == request.time;
+    }
+
+    function isValidAlertState(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'inspectionId', 'targetKind', 'targetId',
+          'anomalyKey', 'keyword', 'category', 'excerpt', 'status',
+          'note', 'history', 'updatedByUid', 'createdAt', 'serverUpdatedAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'id', 'inspectionId', 'targetKind', 'targetId',
+          'anomalyKey', 'keyword', 'category', 'excerpt', 'status',
+          'note', 'history', 'updatedByUid', 'updatedByName', 'createdAt', 'serverUpdatedAt'
+        ])
+        && isSharedWorkspace(data.workspaceId)
+        && isValidId(data.id)
+        && isValidId(data.inspectionId)
+        && data.targetKind is string && data.targetKind in ['route', 'tower']
+        && isValidId(data.targetId)
+        && data.anomalyKey is string && data.anomalyKey.size() >= 1 && data.anomalyKey.size() <= 128
+        && data.keyword is string && data.keyword.size() <= 120
+        && data.category is string && data.category in ['actual_defect', 'risk_watch', 'resolved', 'needs_verification']
+        && data.excerpt is string && data.excerpt.size() <= 1000
+        && data.status is string && data.status in ['pending', 'in_progress', 'resolved', 'verified_ok']
+        && data.note is string && data.note.size() <= 1000
+        && data.history is list && data.history.size() <= 40
+        && (data.history.size() == 0 || data.history[0] is map)
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && isOptionalString(data, 'updatedByName', 120)
+        && data.createdAt is timestamp
+        && data.serverUpdatedAt is timestamp
+        && data.serverUpdatedAt == request.time;
+    }
+
     // ---- RBAC & User Management ----
     match /users/{userId} {
       allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
-      allow list: if isAdmin() && resource.data.uid is string;
+      allow list: if isAdmin();
       allow create: if isVerifiedUser()
         && isValidId(userId)
         && request.auth.uid == userId
@@ -403,7 +462,7 @@ service cloud.firestore {
       allow get: if isVerifiedUser() && isValidEmailKey(emailKey) && (
         isAdmin() || request.auth.token.email.lower() == emailKey.lower()
       );
-      allow list: if isAdmin() && resource.data.email is string;
+      allow list: if isAdmin();
       allow create: if isAdmin()
         && isValidEmailKey(emailKey)
         && isValidInvite(incoming())
@@ -576,6 +635,53 @@ service cloud.firestore {
         && isValidAuditLog(incoming())
         && incoming().id == logId;
       allow update, delete: if false;
+    }
+
+    // ---- Configurable Anomaly Alert Rules & Handling History ----
+    match /alert_configs/{configId} {
+      allow get: if isActiveMember() && isValidId(configId);
+      allow list: if isActiveMember() && resource.data.workspaceId == 'ialy_500kv_shared';
+      allow create: if isAdmin()
+        && isValidId(configId)
+        && configId == 'ialy_500kv_alert_rules'
+        && isValidAlertConfig(incoming())
+        && incoming().id == configId
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(configId)
+        && configId == 'ialy_500kv_alert_rules'
+        && isValidAlertConfig(incoming())
+        && incoming().id == existing().id
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'keywords', 'negationPhrases', 'riskPhrases', 'preventionPhrases',
+          'remediationPhrases', 'verificationPhrases', 'objectPatterns',
+          'updatedByUid', 'updatedByName', 'serverUpdatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /alert_states/{stateId} {
+      allow get: if isActiveMember() && isValidId(stateId);
+      allow list: if isActiveMember() && resource.data.workspaceId == 'ialy_500kv_shared';
+      allow create: if isEditorOrAdmin()
+        && isValidId(stateId)
+        && isValidAlertState(incoming())
+        && incoming().id == stateId
+        && incoming().createdAt == request.time;
+      allow update: if isEditorOrAdmin()
+        && isValidId(stateId)
+        && isValidAlertState(incoming())
+        && incoming().id == existing().id
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().inspectionId == existing().inspectionId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'category', 'excerpt', 'status', 'note', 'history',
+          'updatedByUid', 'updatedByName', 'serverUpdatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(stateId);
     }
   }
 }

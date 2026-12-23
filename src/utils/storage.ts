@@ -1,11 +1,14 @@
+import { createDefaultAlertRuleConfig } from '../data/defaultAlertRules';
 import { createInitialDataset, DATASET_SCHEMA_VERSION } from '../data/initialData';
-import { GisDataset } from '../types/gis';
+import { AlertHandlingState, AlertRuleConfig, GisDataset } from '../types/gis';
 
 const DB_NAME = 'ialy_3d_gis_db';
 const DB_VERSION = 1;
 const STORE_NAME = 'datasets';
 const RECORD_KEY = 'primary_gis_dataset';
 const LOCAL_STORAGE_KEY = 'ialy_3d_gis_dataset_fallback_v3';
+const ALERT_CONFIG_LOCAL_KEY = 'ialy_3d_gis_alert_config_v1';
+const ALERT_STATES_LOCAL_KEY = 'ialy_3d_gis_alert_states_v1';
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -224,3 +227,62 @@ export function validateBackupDataset(input: unknown): input is GisDataset {
   );
   return hasValidFacilities && hasValidRoutes && hasValidTowers;
 }
+
+export function loadLocalAlertConfig(): AlertRuleConfig {
+  try {
+    const raw = window.localStorage.getItem(ALERT_CONFIG_LOCAL_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<AlertRuleConfig>;
+      if (Array.isArray(parsed.keywords) && Array.isArray(parsed.negationPhrases)) {
+        const defaults = createDefaultAlertRuleConfig();
+        return {
+          ...defaults,
+          ...parsed,
+          id: defaults.id,
+          keywords: parsed.keywords,
+          negationPhrases: parsed.negationPhrases ?? defaults.negationPhrases,
+          riskPhrases: parsed.riskPhrases ?? defaults.riskPhrases,
+          preventionPhrases: parsed.preventionPhrases ?? defaults.preventionPhrases,
+          remediationPhrases: parsed.remediationPhrases ?? defaults.remediationPhrases,
+          verificationPhrases: parsed.verificationPhrases ?? defaults.verificationPhrases,
+          objectPatterns: parsed.objectPatterns ?? defaults.objectPatterns,
+        };
+      }
+    }
+  } catch {
+    // Fallback to defaults
+  }
+  return createDefaultAlertRuleConfig();
+}
+
+export function saveLocalAlertConfig(config: AlertRuleConfig): void {
+  try {
+    window.localStorage.setItem(ALERT_CONFIG_LOCAL_KEY, JSON.stringify(config));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadLocalAlertStates(): Record<string, AlertHandlingState> {
+  try {
+    const raw = window.localStorage.getItem(ALERT_STATES_LOCAL_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, AlertHandlingState>;
+      if (parsed && typeof parsed === 'object') {
+        return parsed;
+      }
+    }
+  } catch {
+    // Ignore parse error
+  }
+  return {};
+}
+
+export function saveLocalAlertStates(states: Record<string, AlertHandlingState>): void {
+  try {
+    window.localStorage.setItem(ALERT_STATES_LOCAL_KEY, JSON.stringify(states));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+

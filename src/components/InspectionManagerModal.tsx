@@ -9,21 +9,28 @@ import {
   Moon,
   Plus,
   Search,
+  Settings2,
   Sun,
   Trash2,
   X,
 } from 'lucide-react';
 import {
+  AlertHandlingState,
+  AlertRuleConfig,
   GisDataset,
+  InspectionAlertSummary,
   InspectionRecord,
   PowerLineRoute,
   Tower,
 } from '../types/gis';
+import { analyzeInspectionRecord } from '../utils/anomalyAnalyzer';
 import { readImageFileAsDataUrl } from '../utils/image';
 import {
   exportInspectionRecordToWord,
   formatVnDate,
 } from '../utils/exportInspectionWord';
+import { AlertDetailModal } from './AlertDetailModal';
+import { AlertRulesConfigModal } from './AlertRulesConfigModal';
 import { InspectionBatchSection } from './InspectionBatchSection';
 
 export type InspectionTarget =
@@ -35,6 +42,12 @@ interface InspectionManagerModalProps {
   dataset: GisDataset;
   initialTarget?: { kind: 'route' | 'tower'; id: string } | null;
   canEdit?: boolean;
+  isAdmin?: boolean;
+  currentUserName?: string;
+  alertConfig: AlertRuleConfig;
+  alertStates: Record<string, AlertHandlingState>;
+  onSaveAlertConfig: (nextConfig: AlertRuleConfig) => void;
+  onUpdateAlertState: (nextState: AlertHandlingState) => void;
   onClose: () => void;
   onUpdateRoute: (updated: PowerLineRoute) => void;
   onUpdateTower: (updated: Tower) => void;
@@ -73,6 +86,12 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
   dataset,
   initialTarget = null,
   canEdit = true,
+  isAdmin = false,
+  currentUserName = 'Thành viên',
+  alertConfig,
+  alertStates,
+  onSaveAlertConfig,
+  onUpdateAlertState,
   onClose,
   onUpdateRoute,
   onUpdateTower,
@@ -85,6 +104,7 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [shiftFilter, setShiftFilter] = useState<'all' | 'day' | 'night'>('all');
+  const [alertFilter, setAlertFilter] = useState<'all' | 'alerts' | 'serious' | 'clean'>('all');
   const [showQuickCreate, setShowQuickCreate] = useState(false);
   const [quickTargetKey, setQuickTargetKey] = useState<string>(() =>
     dataset.routes[0] ? `route:${dataset.routes[0].id}` : '',
@@ -93,11 +113,27 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
   const [pendingNew, setPendingNew] = useState(false);
   const [exportingId, setExportingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [activeAlertModal, setActiveAlertModal] = useState<{
+    recordId: string;
+    ownerKind: 'route' | 'tower';
+    ownerId: string;
+    ownerLabel: string;
+    routeName: string;
+  } | null>(null);
+  const [showRulesConfigModal, setShowRulesConfigModal] = useState(false);
   const feedbackTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (activeAlertModal) {
+          setActiveAlertModal(null);
+        } else if (showRulesConfigModal) {
+          setShowRulesConfigModal(false);
+        } else {
+          onClose();
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
@@ -106,7 +142,7 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
         window.clearTimeout(feedbackTimerRef.current);
       }
     };
-  }, [onClose]);
+  }, [onClose, activeAlertModal, showRulesConfigModal]);
 
   const notify = (msg: string) => {
     if (feedbackTimerRef.current !== null) {
@@ -159,12 +195,60 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
     [allBatches],
   );
 
+  const handlingStatesMap = useMemo(() => {
+    const map = new Map<string, AlertHandlingState>();
+    Object.values(alertStates).forEach((st) => {
+      map.set(st.id, st);
+      map.set(`${st.inspectionId}__${st.anomalyKey}`, st);
+    });
+    return map;
+  }, [alertStates]);
+
+  const alertSummariesMap = useMemo(() => {
+    const map = new Map<string, InspectionAlertSummary>();
+    allBatches.forEach((b) => {
+      map.set(
+        b.record.id,
+        analyzeInspectionRecord(b.record, alertConfig, handlingStatesMap),
+      );
+    });
+    return map;
+  }, [allBatches, alertConfig, handlingStatesMap]);
+
+  const overviewAlertStats = useMemo(() => {
+    let withAlerts = 0;
+    let seriousBatches = 0;
+    let cleanBatches = 0;
+    allBatches.forEach((b) => {
+      const s = alertSummariesMap.get(b.record.id);
+      if (!s || s.unresolvedActiveCount === 0) {
+        cleanBatches += 1;
+      } else {
+        withAlerts += 1;
+        if (s.seriousCount > 0) seriousBatches += 1;
+      }
+    });
+    return { withAlerts, seriousBatches, cleanBatches };
+  }, [allBatches, alertSummariesMap]);
+
   const filteredBatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allBatches.filter((item) => {
       if (dateFilter && item.record.date !== dateFilter) return false;
       const shift = item.record.report?.shift ?? 'day';
       if (shiftFilter !== 'all' && shift !== shiftFilter) return false;
+
+      const summary = alertSummariesMap.get(item.record.id);
+      if (alertFilter === 'alerts' && (!summary || summary.unresolvedActiveCount === 0)) {
+        return false;
+      }
+      if (alertFilter === 'serious' && (!summary || summary.seriousCount === 0)) {
+        return false;
+      }
+      if (alertFilter === 'clean' && summary && summary.unresolvedActiveCount > 0) {
+        return false;
+      }
+
       if (q) {
         const hay = [
           item.ownerLabel,
@@ -179,6 +263,7 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
           item.record.report?.feederLine,
           item.record.report?.fromPosition,
           item.record.report?.toPosition,
+          ...(summary?.items.map((a) => `${a.keyword} ${a.objectName}`) ?? []),
         ]
           .filter(Boolean)
           .join(' ')
@@ -187,7 +272,7 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
       }
       return true;
     });
-  }, [allBatches, searchQuery, dateFilter, shiftFilter]);
+  }, [allBatches, searchQuery, dateFilter, shiftFilter, alertFilter, alertSummariesMap]);
 
   const sidebarTowers = useMemo(() => {
     const base =
@@ -290,14 +375,24 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer shrink-0"
-            aria-label="Đóng quản lý đợt kiểm tra"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowRulesConfigModal(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F1B2E] hover:bg-slate-800 border border-slate-700 text-sky-300 text-xs font-medium cursor-pointer"
+            >
+              <Settings2 className="w-3.5 h-3.5" />
+              Từ khóa cảnh báo ({alertConfig.keywords.filter((k) => k.enabled).length})
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer shrink-0"
+              aria-label="Đóng quản lý đợt kiểm tra"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Body */}
@@ -509,6 +604,41 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
                   </div>
                 </div>
 
+                {/* Alert Filter Strip */}
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="text-slate-400 mr-1">Lọc cảnh báo:</span>
+                  {(
+                    [
+                      { id: 'all', label: `Tất cả (${allBatches.length})` },
+                      {
+                        id: 'alerts',
+                        label: `Có bất thường / cần xác minh (${overviewAlertStats.withAlerts})`,
+                      },
+                      {
+                        id: 'serious',
+                        label: `🔴 Nghiêm trọng (${overviewAlertStats.seriousBatches})`,
+                      },
+                      {
+                        id: 'clean',
+                        label: `🟢 Không bất thường (${overviewAlertStats.cleanBatches})`,
+                      },
+                    ] as Array<{ id: typeof alertFilter; label: string }>
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setAlertFilter(opt.id)}
+                      className={`px-2.5 py-1 rounded-md border transition-colors cursor-pointer ${
+                        alertFilter === opt.id
+                          ? 'bg-blue-600/30 border-sky-500/70 text-white font-medium'
+                          : 'bg-[#0F1B2E] border-slate-800 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
                 {/* Inline Target Picker when creating from Overview */}
                 {canEdit && showQuickCreate && (
                   <div className="p-3.5 rounded-xl bg-[#0F1B2E] border border-sky-500/50 flex flex-wrap items-end gap-3">
@@ -581,6 +711,11 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
                       const rec = item.record;
                       const isNight = rec.report?.shift === 'night';
                       const imgCount = countImages(rec);
+                      const summary =
+                        alertSummariesMap.get(rec.id) ??
+                        analyzeInspectionRecord(rec, alertConfig, handlingStatesMap);
+                      const routeName = routeMap.get(item.routeId)?.name ?? item.ownerLabel;
+
                       return (
                         <div
                           key={`${item.ownerKind}-${item.ownerId}-${rec.id}`}
@@ -673,6 +808,70 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
                             </div>
                           </div>
 
+                          {/* Contextual Alert Badge (Clickable to inspect original findings & images) */}
+                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setActiveAlertModal({
+                                  recordId: rec.id,
+                                  ownerKind: item.ownerKind,
+                                  ownerId: item.ownerId,
+                                  ownerLabel: item.ownerLabel,
+                                  routeName,
+                                })
+                              }
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer hover:brightness-110 ${
+                                summary.badgeTone === 'red'
+                                  ? 'bg-red-950/75 border-red-600/60 text-red-200'
+                                  : summary.badgeTone === 'yellow'
+                                    ? 'bg-amber-950/75 border-amber-500/60 text-amber-200'
+                                    : summary.badgeTone === 'purple'
+                                      ? 'bg-orange-950/75 border-orange-500/60 text-orange-200'
+                                      : 'bg-emerald-950/60 border-emerald-700/50 text-emerald-300'
+                              }`}
+                            >
+                              <span>{summary.badgeText}</span>
+                              {summary.activeItems.length > 0 && (
+                                <span className="text-[10px] opacity-85 underline ml-1">
+                                  Xem cảnh báo
+                                </span>
+                              )}
+                            </button>
+
+                            {summary.activeItems
+                              .filter((a) => {
+                                const st = handlingStatesMap.get(`${rec.id}__${a.anomalyKey}`);
+                                return !st || (st.status !== 'resolved' && st.status !== 'verified_ok');
+                              })
+                              .slice(0, 3)
+                              .map((a) => (
+                                <button
+                                  key={`${a.anomalyKey}-${a.fieldKey}`}
+                                  type="button"
+                                  onClick={() =>
+                                    setActiveAlertModal({
+                                      recordId: rec.id,
+                                      ownerKind: item.ownerKind,
+                                      ownerId: item.ownerId,
+                                      ownerLabel: item.ownerLabel,
+                                      routeName,
+                                    })
+                                  }
+                                  className="px-2 py-0.5 rounded bg-[#0A1322] border border-slate-700/80 text-[10px] text-slate-300 hover:text-white hover:border-sky-500/60 cursor-pointer"
+                                >
+                                  {a.keyword}
+                                  {a.objectName ? ` (${a.objectName})` : ''}
+                                </button>
+                              ))}
+
+                            {summary.resolvedCount > 0 && summary.unresolvedActiveCount > 0 && (
+                              <span className="text-[10px] text-emerald-300">
+                                · {summary.resolvedCount} đã khắc phục
+                              </span>
+                            )}
+                          </div>
+
                           {rec.description && (
                             <p className="text-[11px] text-slate-300 bg-[#0A1322] border border-slate-800/80 rounded-lg px-2.5 py-1.5 leading-relaxed line-clamp-2">
                               <span className="text-sky-300 font-medium">Mô tả: </span>
@@ -749,6 +948,17 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
                     notify(msg);
                   }}
                   onOpenLightbox={onOpenLightbox}
+                  alertConfig={alertConfig}
+                  alertStatesMap={handlingStatesMap}
+                  onOpenAlertDetail={(rec) =>
+                    setActiveAlertModal({
+                      recordId: rec.id,
+                      ownerKind: 'route',
+                      ownerId: selectedRoute.id,
+                      ownerLabel: selectedRoute.code,
+                      routeName: selectedRoute.name,
+                    })
+                  }
                 />
               </div>
             )}
@@ -822,12 +1032,78 @@ export const InspectionManagerModal: React.FC<InspectionManagerModalProps> = ({
                     notify(msg);
                   }}
                   onOpenLightbox={onOpenLightbox}
+                  alertConfig={alertConfig}
+                  alertStatesMap={handlingStatesMap}
+                  onOpenAlertDetail={(rec) =>
+                    setActiveAlertModal({
+                      recordId: rec.id,
+                      ownerKind: 'tower',
+                      ownerId: selectedTower.id,
+                      ownerLabel: getTowerDisplayLabel(selectedTower),
+                      routeName:
+                        routeMap.get(selectedTower.routeId)?.name ?? selectedTower.routeId,
+                    })
+                  }
                 />
               </div>
             )}
           </div>
         </div>
       </div>
+
+      {/* Alert Detail Modal linked directly to original InspectionRecord */}
+      {activeAlertModal && (() => {
+        const liveBatch = allBatches.find(
+          (b) =>
+            b.record.id === activeAlertModal.recordId &&
+            b.ownerKind === activeAlertModal.ownerKind &&
+            b.ownerId === activeAlertModal.ownerId,
+        );
+        if (!liveBatch) return null;
+        const summary =
+          alertSummariesMap.get(liveBatch.record.id) ??
+          analyzeInspectionRecord(liveBatch.record, alertConfig, handlingStatesMap);
+        const statesForInsp = Object.values(alertStates).filter(
+          (s) => s.inspectionId === liveBatch.record.id,
+        );
+        return (
+          <AlertDetailModal
+            record={liveBatch.record}
+            summary={summary}
+            routeName={activeAlertModal.routeName}
+            targetKind={activeAlertModal.ownerKind}
+            targetId={activeAlertModal.ownerId}
+            targetLabel={activeAlertModal.ownerLabel}
+            handlingStatesMap={handlingStatesMap}
+            allStatesForInspection={statesForInsp}
+            canEdit={canEdit}
+            currentUserName={currentUserName}
+            onUpdateAlertState={onUpdateAlertState}
+            onOpenOriginalRecord={() => {
+              setTarget({ kind: activeAlertModal.ownerKind, id: activeAlertModal.ownerId });
+              setPendingNew(false);
+              if (canEdit) {
+                setPendingEditId(liveBatch.record.id);
+              }
+            }}
+            onOpenLightbox={onOpenLightbox}
+            onClose={() => setActiveAlertModal(null)}
+          />
+        );
+      })()}
+
+      {/* Alert Rules & Keyword Config Modal */}
+      {showRulesConfigModal && (
+        <AlertRulesConfigModal
+          config={alertConfig}
+          isAdmin={isAdmin}
+          onSaveConfig={(nextConfig) => {
+            onSaveAlertConfig(nextConfig);
+            notify('Đã cập nhật bộ từ khóa và quy tắc cảnh báo.');
+          }}
+          onClose={() => setShowRulesConfigModal(false)}
+        />
+      )}
     </div>
   );
 };

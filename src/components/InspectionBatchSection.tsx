@@ -17,6 +17,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  AlertHandlingState,
+  AlertRuleConfig,
   DayInspectionItems,
   InspectionImageItem,
   InspectionRecord,
@@ -24,6 +26,8 @@ import {
   InspectionShift,
   NightInspectionItems,
 } from '../types/gis';
+import { createDefaultAlertRuleConfig } from '../data/defaultAlertRules';
+import { analyzeInspectionRecord } from '../utils/anomalyAnalyzer';
 import {
   createDefaultInspectionReport,
   createEmptyTeamMembers,
@@ -59,6 +63,9 @@ interface InspectionBatchSectionProps {
   readImageFile: (file: File) => Promise<string>;
   onChangeInspections: (next: InspectionRecord[], message: string) => void;
   onOpenLightbox: (src: string, caption?: string, capturedAt?: string) => void;
+  alertConfig?: AlertRuleConfig;
+  alertStatesMap?: Map<string, AlertHandlingState>;
+  onOpenAlertDetail?: (rec: InspectionRecord) => void;
 }
 
 const DEFAULT_MANAGEMENT_UNITS = [
@@ -360,7 +367,14 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
   readImageFile,
   onChangeInspections,
   onOpenLightbox,
+  alertConfig,
+  alertStatesMap,
+  onOpenAlertDetail,
 }) => {
+  const effectiveAlertConfig = useMemo(
+    () => alertConfig ?? createDefaultAlertRuleConfig(),
+    [alertConfig],
+  );
   const today = () => new Date().toISOString().slice(0, 10);
 
   const unitSuggestions = useMemo(
@@ -1287,6 +1301,11 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
             const isNight = rec.report?.shift === 'night';
             const filledMembers =
               rec.report?.teamMembers.filter((m) => m.fullName.trim()).length ?? 0;
+            const alertSummary = analyzeInspectionRecord(
+              rec,
+              effectiveAlertConfig,
+              alertStatesMap,
+            );
 
             return (
               <div
@@ -1373,6 +1392,37 @@ export const InspectionBatchSection: React.FC<InspectionBatchSectionProps> = ({
                       </>
                     )}
                   </div>
+                </div>
+
+                {/* Alert Warning Strip */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenAlertDetail?.(rec)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors ${
+                      onOpenAlertDetail ? 'cursor-pointer hover:brightness-110' : 'cursor-default'
+                    } ${
+                      alertSummary.badgeTone === 'red'
+                        ? 'bg-red-950/75 border-red-600/60 text-red-200'
+                        : alertSummary.badgeTone === 'yellow'
+                          ? 'bg-amber-950/75 border-amber-500/60 text-amber-200'
+                          : alertSummary.badgeTone === 'purple'
+                            ? 'bg-orange-950/75 border-orange-500/60 text-orange-200'
+                            : 'bg-emerald-950/60 border-emerald-700/50 text-emerald-300'
+                    }`}
+                  >
+                    <span>{alertSummary.badgeText}</span>
+                    {onOpenAlertDetail && (
+                      <span className="text-[10px] opacity-80 underline ml-1">
+                        Xem chi tiết
+                      </span>
+                    )}
+                  </button>
+                  {alertSummary.resolvedCount > 0 && alertSummary.unresolvedActiveCount > 0 && (
+                    <span className="text-[10px] text-emerald-300">
+                      · {alertSummary.resolvedCount} đã khắc phục
+                    </span>
+                  )}
                 </div>
 
                 {rec.report &&

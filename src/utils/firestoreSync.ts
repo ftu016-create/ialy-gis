@@ -15,8 +15,16 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
+import {
+  ALERT_CONFIG_DOC_ID,
+  createDefaultAlertRuleConfig,
+} from '../data/defaultAlertRules';
 import { DATASET_SCHEMA_VERSION } from '../data/initialData';
 import {
+  AlertHandlingHistoryItem,
+  AlertHandlingState,
+  AlertHandlingStatus,
+  AlertRuleConfig,
   AppUserProfile,
   AuditLogEntry,
   Facility,
@@ -1769,3 +1777,219 @@ export function subscribeToSharedWorkspace(
     unsubPhotos();
   };
 }
+
+// ---- Alert Rules Config & Separate Alert Handling History Sync ----
+
+export function buildAlertStateDocId(inspectionId: string, anomalyKey: string): string {
+  const cleanInsp = sanitizeFirestoreId(inspectionId).slice(0, 60);
+  const cleanKey = sanitizeFirestoreId(anomalyKey).slice(0, 60);
+  return `${cleanInsp}__${cleanKey}`.slice(0, 128);
+}
+
+export function subscribeToAlertConfigAndStates(
+  onConfig: (config: AlertRuleConfig) => void,
+  onStates: (states: Record<string, AlertHandlingState>) => void,
+): () => void {
+  const defaults = createDefaultAlertRuleConfig();
+
+  const unsubConfig = onSnapshot(
+    doc(db, 'alert_configs', ALERT_CONFIG_DOC_ID),
+    (snap) => {
+      if (!snap.exists()) {
+        onConfig(defaults);
+        return;
+      }
+      const raw = snap.data() as Record<string, unknown>;
+      onConfig({
+        id: ALERT_CONFIG_DOC_ID,
+        keywords: Array.isArray(raw.keywords)
+          ? (raw.keywords as AlertRuleConfig['keywords'])
+          : defaults.keywords,
+        negationPhrases: Array.isArray(raw.negationPhrases)
+          ? (raw.negationPhrases as string[])
+          : defaults.negationPhrases,
+        riskPhrases: Array.isArray(raw.riskPhrases)
+          ? (raw.riskPhrases as string[])
+          : defaults.riskPhrases,
+        preventionPhrases: Array.isArray(raw.preventionPhrases)
+          ? (raw.preventionPhrases as string[])
+          : defaults.preventionPhrases,
+        remediationPhrases: Array.isArray(raw.remediationPhrases)
+          ? (raw.remediationPhrases as string[])
+          : defaults.remediationPhrases,
+        verificationPhrases: Array.isArray(raw.verificationPhrases)
+          ? (raw.verificationPhrases as string[])
+          : defaults.verificationPhrases,
+        objectPatterns: Array.isArray(raw.objectPatterns)
+          ? (raw.objectPatterns as string[])
+          : defaults.objectPatterns,
+        updatedAt: tsToIso(raw.serverUpdatedAt),
+        updatedByUid: typeof raw.updatedByUid === 'string' ? raw.updatedByUid : undefined,
+        updatedByName: typeof raw.updatedByName === 'string' ? raw.updatedByName : undefined,
+      });
+    },
+    (err) => {
+      console.warn('Alert config subscription warning:', err);
+    },
+  );
+
+  const unsubStates = onSnapshot(
+    query(collection(db, 'alert_states'), where('workspaceId', '==', WORKSPACE_ID), limit(500)),
+    (snap) => {
+      const map: Record<string, AlertHandlingState> = {};
+      snap.docs.forEach((d) => {
+        const raw = d.data() as Record<string, unknown>;
+        const state: AlertHandlingState = {
+          id: String(raw.id ?? d.id),
+          inspectionId: String(raw.inspectionId ?? ''),
+          targetKind: raw.targetKind === 'route' ? 'route' : 'tower',
+          targetId: String(raw.targetId ?? ''),
+          anomalyKey: String(raw.anomalyKey ?? ''),
+          keyword: String(raw.keyword ?? ''),
+          category: (raw.category as AlertHandlingState['category']) || 'actual_defect',
+          excerpt: String(raw.excerpt ?? ''),
+          status: (raw.status as AlertHandlingStatus) || 'pending',
+          note: String(raw.note ?? ''),
+          history: Array.isArray(raw.history)
+            ? (raw.history as AlertHandlingHistoryItem[])
+            : [],
+          updatedByUid: typeof raw.updatedByUid === 'string' ? raw.updatedByUid : undefined,
+          updatedByName: typeof raw.updatedByName === 'string' ? raw.updatedByName : undefined,
+          createdAt: tsToIso(raw.createdAt),
+          updatedAt: tsToIso(raw.serverUpdatedAt),
+        };
+        map[state.id] = state;
+      });
+      onStates(map);
+    },
+    (err) => {
+      console.warn('Alert states subscription warning:', err);
+    },
+  );
+
+  return () => {
+    unsubConfig();
+    unsubStates();
+  };
+}
+
+export async function saveAlertConfigToCloud(
+  config: AlertRuleConfig,
+  user: User,
+): Promise<void> {
+  const ref = doc(db, 'alert_configs', ALERT_CONFIG_DOC_ID);
+  const existing = await getDoc(ref);
+  const payload = {
+    workspaceId: WORKSPACE_ID,
+    id: ALERT_CONFIG_DOC_ID,
+    keywords: config.keywords.slice(0, 200).map((k) => ({
+      id: sanitizeFirestoreId(k.id),
+      keyword: truncateStr(k.keyword, 120),
+      group: k.group,
+      severity: k.severity,
+      enabled: Boolean(k.enabled),
+      ...(k.aliases && k.aliases.length > 0
+        ? { aliases: k.aliases.slice(0, 20).map((a) => truncateStr(a, 120)) }
+        : {}),
+      ...(k.note ? { note: truncateStr(k.note, 240) } : {}),
+    })),
+    negationPhrases: config.negationPhrases.slice(0, 100).map((p) => truncateStr(p, 120)),
+    riskPhrases: config.riskPhrases.slice(0, 100).map((p) => truncateStr(p, 120)),
+    preventionPhrases: config.preventionPhrases.slice(0, 100).map((p) => truncateStr(p, 120)),
+    remediationPhrases: config.remediationPhrases.slice(0, 100).map((p) => truncateStr(p, 120)),
+    verificationPhrases: config.verificationPhrases.slice(0, 100).map((p) => truncateStr(p, 120)),
+    objectPatterns: config.objectPatterns.slice(0, 150).map((p) => truncateStr(p, 120)),
+    updatedByUid: user.uid,
+    updatedByName: getEditorName(user),
+    serverUpdatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (existing.exists()) {
+      const { id: _id, workspaceId: _w, ...updateFields } = payload;
+      await updateDoc(ref, updateFields);
+    } else {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+    await writeAuditLog(user, {
+      action: 'update',
+      targetType: 'workspace',
+      targetId: ALERT_CONFIG_DOC_ID,
+      targetLabel: 'Bộ từ khóa & quy tắc cảnh báo',
+      summary: `Cập nhật bộ từ khóa cảnh báo (${payload.keywords.length} từ khóa)`,
+    });
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      existing.exists() ? OperationType.UPDATE : OperationType.CREATE,
+      `alert_configs/${ALERT_CONFIG_DOC_ID}`,
+    );
+  }
+}
+
+export async function upsertAlertHandlingStateToCloud(
+  state: AlertHandlingState,
+  user: User,
+): Promise<void> {
+  const docId = buildAlertStateDocId(state.inspectionId, state.anomalyKey);
+  const ref = doc(db, 'alert_states', docId);
+  const existing = await getDoc(ref);
+
+  const boundedHistory = state.history.slice(-40).map((h) => ({
+    status: h.status,
+    note: truncateStr(h.note, 500),
+    updatedByName: truncateStr(h.updatedByName, 120),
+    updatedAt: truncateStr(h.updatedAt, 64),
+  }));
+
+  try {
+    if (existing.exists()) {
+      await updateDoc(ref, {
+        category: state.category,
+        excerpt: truncateStr(state.excerpt, 1000),
+        status: state.status,
+        note: truncateStr(state.note, 1000),
+        history: boundedHistory,
+        updatedByUid: user.uid,
+        updatedByName: getEditorName(user),
+        serverUpdatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        workspaceId: WORKSPACE_ID,
+        id: docId,
+        inspectionId: sanitizeFirestoreId(state.inspectionId),
+        targetKind: state.targetKind,
+        targetId: sanitizeFirestoreId(state.targetId),
+        anomalyKey: truncateStr(state.anomalyKey, 128),
+        keyword: truncateStr(state.keyword, 120),
+        category: state.category,
+        excerpt: truncateStr(state.excerpt, 1000),
+        status: state.status,
+        note: truncateStr(state.note, 1000),
+        history: boundedHistory,
+        updatedByUid: user.uid,
+        updatedByName: getEditorName(user),
+        createdAt: serverTimestamp(),
+        serverUpdatedAt: serverTimestamp(),
+      });
+    }
+    await writeAuditLog(user, {
+      action: 'update',
+      targetType: 'inspection',
+      targetId: sanitizeFirestoreId(state.inspectionId),
+      targetLabel: `Cảnh báo: ${state.keyword}`,
+      summary: `Cập nhật xử lý cảnh báo "${state.keyword}" -> ${state.status}`,
+    });
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      existing.exists() ? OperationType.UPDATE : OperationType.CREATE,
+      `alert_states/${docId}`,
+    );
+  }
+}
+

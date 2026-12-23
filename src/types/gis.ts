@@ -294,3 +294,107 @@ export interface AuditLogEntry {
   summary: string;
   createdAt?: string;
 }
+
+export type AlertSeverity = 'serious' | 'attention' | 'watch';
+
+export type AlertCategory =
+  | 'actual_defect'
+  | 'risk_watch'
+  | 'resolved'
+  | 'needs_verification';
+
+export type AlertKeywordGroup =
+  | 'geology_corridor'
+  | 'tower_structure'
+  | 'conductor_equipment'
+  | 'corrosion_damage';
+
+export interface AlertKeywordRule {
+  id: string;
+  keyword: string;
+  group: AlertKeywordGroup;
+  severity: AlertSeverity;
+  enabled: boolean;
+  aliases?: string[];
+  note?: string;
+}
+
+export interface AlertRuleConfig {
+  id: string;
+  keywords: AlertKeywordRule[];
+  negationPhrases: string[];
+  riskPhrases: string[];
+  preventionPhrases: string[];
+  remediationPhrases: string[];
+  verificationPhrases: string[];
+  objectPatterns: string[];
+  updatedAt?: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+}
+
+export type AlertHandlingStatus =
+  | 'pending'
+  | 'in_progress'
+  | 'resolved'
+  | 'verified_ok';
+
+export interface AlertHandlingHistoryItem {
+  status: AlertHandlingStatus;
+  note: string;
+  updatedByName: string;
+  updatedAt: string;
+}
+
+export interface AlertHandlingState {
+  id: string;
+  inspectionId: string;
+  targetKind: 'route' | 'tower';
+  targetId: string;
+  anomalyKey: string;
+  keyword: string;
+  category: AlertCategory;
+  excerpt: string;
+  status: AlertHandlingStatus;
+  note: string;
+  history: AlertHandlingHistoryItem[];
+  updatedByUid?: string;
+  updatedByName?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface AnalyzedAnomalyItem {
+  anomalyKey: string;
+  keywordRuleId: string;
+  keyword: string;
+  matchedPhrase: string;
+  group: AlertKeywordGroup;
+  category: AlertCategory;
+  severity: AlertSeverity;
+  objectName: string;
+  temporalCue: string;
+  fieldKey: string;
+  fieldLabel: string;
+  originalExcerpt: string;
+  clauseText: string;
+  reason: string;
+  isActiveAlert: boolean;
+}
+
+export type InspectionAlertBadgeTone = 'red' | 'yellow' | 'purple' | 'green';
+
+export interface InspectionAlertSummary {
+  inspectionId: string;
+  items: AnalyzedAnomalyItem[];
+  activeItems: AnalyzedAnomalyItem[];
+  resolvedByRuleItems: AnalyzedAnomalyItem[];
+  seriousCount: number;
+  attentionCount: number;
+  watchOrVerifyCount: number;
+  resolvedCount: number;
+  unresolvedActiveCount: number;
+  badgeTone: InspectionAlertBadgeTone;
+  badgeText: string;
+}
+
